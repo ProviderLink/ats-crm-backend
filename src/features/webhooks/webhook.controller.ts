@@ -6,7 +6,11 @@ import logger from '../../shared/utils/logger';
 import { sendSuccess } from '../../shared/utils/response';
 import * as webhookService from './webhook.service';
 
-const RESEND_WEBHOOK_SECRET = process.env.RESEND_WEBHOOK_SECRET || '';
+if (!env.RESEND_WEBHOOK_SECRET) {
+  logger.error(
+    'RESEND_WEBHOOK_SECRET is not set: all Resend webhooks will be refused'
+  );
+}
 
 /**
  * POST /api/webhooks/resend
@@ -15,13 +19,19 @@ const RESEND_WEBHOOK_SECRET = process.env.RESEND_WEBHOOK_SECRET || '';
  */
 export const handleResendWebhook = catchAsync(
   async (req: Request, res: Response): Promise<void> => {
-    // Verify webhook signature when secret is configured.
-    if (RESEND_WEBHOOK_SECRET) {
-      if (!webhookService.verifyWebhookSignature(req)) {
-        logger.warn('Webhook signature verification failed');
-        sendSuccess(res, { verified: false }, 'Invalid webhook signature', 401);
-        return;
-      }
+    // Fail closed: without the secret no event can be verified, so none is
+    // accepted.
+    if (!env.RESEND_WEBHOOK_SECRET) {
+      logger.error('Resend webhook refused: RESEND_WEBHOOK_SECRET is not set');
+      throw new AppError(
+        503,
+        'WEBHOOK_NOT_CONFIGURED',
+        'Webhook signing secret is not configured'
+      );
+    }
+    if (!webhookService.verifyWebhookSignature(req)) {
+      logger.warn('Webhook signature verification failed');
+      throw new AppError(401, 'INVALID_SIGNATURE', 'Invalid webhook signature');
     }
 
     const event = req.body;
@@ -36,41 +46,3 @@ export const handleResendWebhook = catchAsync(
   }
 );
 
-/**
- * POST /api/webhooks/resend/test
- * Test endpoint to manually trigger webhook processing.
- * Only available in non-production environments.
- */
-export const testWebhook = catchAsync(
-  async (req: Request, res: Response): Promise<void> => {
-    if (env.NODE_ENV === 'production') {
-      throw new AppError(
-        403,
-        'FORBIDDEN',
-        'Test endpoint not available in production'
-      );
-    }
-
-    const { type, emailId } = req.body;
-
-    if (!type) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Event type is required');
-    }
-
-    const testEvent = {
-      type,
-      created_at: new Date().toISOString(),
-      data: {
-        email_id: emailId || 'test-email-id',
-        from: 'test@example.com',
-        to: ['recipient@example.com'],
-        subject: 'Test Email',
-        text: 'This is a test email body',
-      },
-    };
-
-    await webhookService.processWebhookEvent(testEvent);
-
-    sendSuccess(res, { received: true, test: true }, 'Test webhook processed');
-  }
-);

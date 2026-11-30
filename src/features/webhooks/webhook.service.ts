@@ -10,7 +10,6 @@ import { broadcastEmail } from '../emails/email.realtime';
 import ExternalMeeting from '../external-meetings/externalMeeting.model';
 import type { ProcessedAttachment, ResendWebhookEvent } from './webhook.types';
 
-const RESEND_WEBHOOK_SECRET = process.env.RESEND_WEBHOOK_SECRET || '';
 const resend = new Resend(env.RESEND_API_KEY);
 const MAX_KEPT_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
@@ -22,6 +21,8 @@ const MAX_KEPT_ATTACHMENT_BYTES = 25 * 1024 * 1024;
  * MUST be used — JSON.stringify(req.body) loses byte-for-byte fidelity.
  */
 export function verifyWebhookSignature(req: Request): boolean {
+  if (!env.RESEND_WEBHOOK_SECRET) return false;
+
   // Reject requests older than 5 minutes to prevent replay attacks
   const svixTimestamp = req.headers['svix-timestamp'] as string;
   if (svixTimestamp) {
@@ -33,7 +34,7 @@ export function verifyWebhookSignature(req: Request): boolean {
   }
 
   try {
-    const wh = new Webhook(RESEND_WEBHOOK_SECRET);
+    const wh = new Webhook(env.RESEND_WEBHOOK_SECRET);
     const rawBody =
       ((req as any).rawBody as Buffer)?.toString('utf8') ||
       JSON.stringify(req.body);
@@ -55,41 +56,54 @@ export async function findEmailByResendId(resendId: string) {
 /** Statuses an earlier "sent" or "delayed" event must not overwrite. */
 const FINAL_STATUSES: string[] = ['delivered', 'bounced', 'complained'];
 
+/** Problem statuses that a "delivered" event must not overwrite. */
+const PROBLEM_STATUSES: string[] = ['bounced', 'complained'];
+
+/**
+ * Set `status` unless the email already has one of `keep`. One atomic update,
+ * so a "delivered" event processed at the same moment as a "complained" event
+ * cannot overwrite it (events can arrive out of order or together).
+ */
+async function setStatusUnless(
+  resendId: string,
+  status: string,
+  keep: string[],
+  extra: Record<string, unknown> = {}
+) {
+  if (!resendId) return; // an empty filter would match some other email
+  await Email.updateOne({ resendId }, [
+    {
+      $set: {
+        ...extra,
+        status: { $cond: [{ $in: ['$status', keep] }, '$status', status] },
+      },
+    },
+  ]);
+}
+
 /**
  * Process an "email.sent" event — mark the email as sent.
  */
 export async function handleEmailSent(data: { email_id: string }) {
-  const email = await findEmailByResendId(data.email_id);
-  if (email) {
-    // Events can arrive out of order: never move a later status back to sent.
-    if (!FINAL_STATUSES.includes(email.status)) email.status = 'sent';
-    email.sentAt = email.sentAt ?? new Date();
-    await email.save();
-  }
+  await setStatusUnless(data.email_id, 'sent', FINAL_STATUSES, {
+    sentAt: { $ifNull: ['$sentAt', new Date()] },
+  });
 }
 
 /**
- * Process an "email.delivered" event.
+ * Process an "email.delivered" event. Never hides a bounce or spam complaint.
  */
 export async function handleEmailDelivered(data: { email_id: string }) {
-  const email = await findEmailByResendId(data.email_id);
-  if (email) {
-    email.status = 'delivered';
-    email.deliveredAt = new Date();
-    await email.save();
-  }
+  await setStatusUnless(data.email_id, 'delivered', PROBLEM_STATUSES, {
+    deliveredAt: new Date(),
+  });
 }
 
 /**
  * Process an "email.delivery_delayed" event.
  */
 export async function handleEmailDelayed(data: { email_id: string }) {
-  const email = await findEmailByResendId(data.email_id);
-  if (email) {
-    if (FINAL_STATUSES.includes(email.status)) return;
-    email.status = 'delayed';
-    await email.save();
-  }
+  await setStatusUnless(data.email_id, 'delayed', FINAL_STATUSES);
 }
 
 /**

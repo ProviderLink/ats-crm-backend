@@ -24,3 +24,33 @@ export const toPublicJob = (job: IJob) => ({
   createdAt: job.createdAt,
   updatedAt: job.updatedAt,
 });
+
+/**
+ * Start of the current UTC day. The job form saves a deadline as a calendar
+ * date at 00:00 UTC, and the careers page shows it as "Due today" for that
+ * whole UTC day, so a deadline stays open until the end of its UTC day.
+ */
+export const startOfUtcDay = (now: Date = new Date()): Date =>
+  new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+
+/** True once the job's application deadline day has fully passed. */
+export const isPastApplicationDeadline = (
+  job: Pick<IJob, 'applicationDeadline'>,
+  now: Date = new Date()
+): boolean => {
+  if (!job.applicationDeadline) return false;
+  const deadline = new Date(job.applicationDeadline);
+  if (Number.isNaN(deadline.getTime())) return false;
+  return deadline < startOfUtcDay(now);
+};
+
+/**
+ * Mongo filter for jobs whose deadline is not set or has not passed, matching
+ * isPastApplicationDeadline. `null` also matches jobs with no deadline field.
+ */
+export const deadlineNotPassedFilter = (now: Date = new Date()) => ({
+  $or: [
+    { applicationDeadline: null },
+    { applicationDeadline: { $gte: startOfUtcDay(now) } },
+  ],
+});

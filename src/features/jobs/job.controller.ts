@@ -13,7 +13,7 @@ import * as emailService from '../emails/email.service';
 import * as settingsService from '../settings/settings.service';
 import * as jobService from './job.service';
 import { buildApplicationThanks } from './applicationThanks';
-import { toPublicJob } from './job.public';
+import { isPastApplicationDeadline, toPublicJob } from './job.public';
 import { generateJobDraft } from './jobDraft.service';
 import { standardizeJobContent } from './jobStandardize.service';
 
@@ -22,12 +22,14 @@ export const getAllJobs = catchAsync(async (req: Request, res: Response) => {
     string,
     string | undefined
   >;
-  // Anonymous visitors (the careers portal) only ever see open jobs, trimmed
-  // to the public fields. Signed-in callers get the full list as before.
+  // Anonymous visitors (the careers portal) only ever see open jobs whose
+  // application deadline has not passed, trimmed to the public fields.
+  // Signed-in callers get the full list as before.
   const isAnonymous = !req.user;
   const result = await jobService.getAllJobs({
     clientId: isAnonymous ? undefined : clientId,
     status: isAnonymous ? 'open' : status,
+    hideExpired: isAnonymous,
     search,
     page: page !== undefined ? Number(page) : undefined,
     limit: limit !== undefined ? Number(limit) : undefined,
@@ -126,6 +128,13 @@ export const applyToJob = catchAsync(async (req: Request, res: Response) => {
       400,
       'JOB_CLOSED',
       'This job is not accepting applications'
+    );
+  }
+  if (isPastApplicationDeadline(job)) {
+    throw new AppError(
+      400,
+      'JOB_EXPIRED',
+      'The application deadline for this job has passed'
     );
   }
 

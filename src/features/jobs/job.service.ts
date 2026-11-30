@@ -8,6 +8,7 @@ import Application from '../applications/application.model';
 import Client from '../clients/client.model';
 import PipelineTemplate from '../pipeline-templates/pipelineTemplate.model';
 import Job from './job.model';
+import { deadlineNotPassedFilter } from './job.public';
 import {
   AssignPipelineInput,
   CreateJobInput,
@@ -28,6 +29,8 @@ const loadGetAllJobs = async (filters: {
   search?: string;
   page?: number;
   limit?: number;
+  /** Leave out jobs whose application deadline has passed (careers portal). */
+  hideExpired?: boolean;
 }): Promise<{
   jobs: IJob[];
   total: number;
@@ -35,12 +38,20 @@ const loadGetAllJobs = async (filters: {
   limit: number;
   totalPages: number;
 }> => {
-  const { clientId, status, search, page = 1, limit = 20 } = filters;
+  const {
+    clientId,
+    status,
+    search,
+    page = 1,
+    limit = 20,
+    hideExpired,
+  } = filters;
   const query: Record<string, unknown> = {};
 
   if (clientId) query['clientId'] = clientId;
   if (status) query['status'] = status;
   if (search) query['$text'] = { $search: search };
+  if (hideExpired) Object.assign(query, deadlineNotPassedFilter());
 
   const skip = (page - 1) * limit;
   const [jobs, total] = await Promise.all([

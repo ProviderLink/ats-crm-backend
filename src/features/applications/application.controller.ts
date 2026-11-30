@@ -1,12 +1,25 @@
 import { Request, Response } from 'express';
+import AppError from '../../shared/utils/AppError';
 import catchAsync from '../../shared/utils/catchAsync';
 import logger from '../../shared/utils/logger';
 import { sendSuccess } from '../../shared/utils/response';
 import * as applicationService from './application.service';
+import {
+  assignedCandidateIds,
+  inScope,
+} from '../../shared/utils/candidateScope';
+
+const APPLICATION_NOT_FOUND = {
+  code: 'APPLICATION_NOT_FOUND',
+  message: 'Application not found',
+};
 
 export const getCandidateCountsByJob = catchAsync(
-  async (_req: Request, res: Response) => {
-    const counts = await applicationService.getCandidateCountsByJob();
+  async (req: Request, res: Response) => {
+    // A restricted user (interviewer) only counts their assigned candidates.
+    const counts = await applicationService.getCandidateCountsByJob(
+      await assignedCandidateIds(req.user!)
+    );
     sendSuccess(res, counts, 'Candidate counts retrieved');
   }
 );
@@ -25,9 +38,13 @@ export const getAllApplications = catchAsync(
       limit,
     });
 
+    // A restricted user (interviewer) only sees their assigned candidates.
+    const scope = await assignedCandidateIds(req.user!);
+
     const result = await applicationService.getAllApplications({
       jobId,
       candidateId,
+      candidateIds: scope,
       clientId,
       phase,
       page: page !== undefined ? Number(page) : undefined,
@@ -51,6 +68,13 @@ export const getApplicationById = catchAsync(
   async (req: Request, res: Response) => {
     const { id } = req.params;
     const application = await applicationService.getApplicationById(id);
+    if (!inScope(await assignedCandidateIds(req.user!), application.candidateId)) {
+      throw new AppError(
+        404,
+        APPLICATION_NOT_FOUND.code,
+        APPLICATION_NOT_FOUND.message
+      );
+    }
     sendSuccess(res, application, 'Application retrieved', 200);
   }
 );

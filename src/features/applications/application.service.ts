@@ -29,6 +29,8 @@ import type {
 const loadGetAllApplications = async (filters: {
   jobId?: string;
   candidateId?: string;
+  /** Only these candidates (a restricted user's scope). */
+  candidateIds?: string[];
   clientId?: string;
   phase?: string;
   page?: number;
@@ -36,7 +38,14 @@ const loadGetAllApplications = async (filters: {
 }) => {
   const query: Record<string, unknown> = {};
   if (filters.jobId) query.jobId = filters.jobId;
-  if (filters.candidateId) query.candidateId = filters.candidateId;
+  if (filters.candidateIds !== undefined) {
+    const allowed = filters.candidateIds;
+    query.candidateId = filters.candidateId
+      ? allowed.includes(String(filters.candidateId))
+        ? filters.candidateId
+        : { $in: [] }
+      : { $in: allowed };
+  } else if (filters.candidateId) query.candidateId = filters.candidateId;
   if (filters.clientId) query.clientId = filters.clientId;
   if (filters.phase) query.phase = filters.phase;
 
@@ -64,11 +73,17 @@ const loadGetAllApplications = async (filters: {
  * candidate is gone or has since been made permanently ineligible is skipped
  * too, matching what the job cards counted from the full candidate list.
  */
-export const getCandidateCountsByJob = async (): Promise<
-  Record<string, number>
-> => {
+export const getCandidateCountsByJob = async (
+  /** Only count these candidates (a restricted user's scope). */
+  candidateIds?: string[]
+): Promise<Record<string, number>> => {
   const apps = await Application.find(
-    { phase: { $ne: 'pending' } },
+    {
+      phase: { $ne: 'pending' },
+      ...(candidateIds !== undefined
+        ? { candidateId: { $in: candidateIds } }
+        : {}),
+    },
     'jobId phase candidateId dispositionDestination'
   ).lean();
 

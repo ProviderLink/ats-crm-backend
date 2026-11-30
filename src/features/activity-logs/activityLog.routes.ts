@@ -7,6 +7,13 @@ import {
 } from '../../shared/middleware/authorize';
 import AppError from '../../shared/utils/AppError';
 import catchAsync from '../../shared/utils/catchAsync';
+import mongoose from 'mongoose';
+import {
+  assertCandidateVisible,
+  isCandidateScoped,
+} from '../../shared/utils/candidateScope';
+import Application from '../applications/application.model';
+import Interview from '../interviews/interview.model';
 import { getAllLogs, getResourceLogs } from './activityLog.controller';
 
 const router = Router();
@@ -25,11 +32,54 @@ const RECORD_READ_PERMISSION: Record<string, [string, string]> = {
   client: ['clients', 'read'],
 };
 
+/** Record types whose history is about one candidate. */
+const CANDIDATE_RECORDS = ['candidate', 'application', 'interview'];
+
+const RECORD_NOT_FOUND = {
+  code: 'RESOURCE_NOT_FOUND',
+  message: 'Record not found',
+};
+
+/**
+ * A restricted user (interviewer) may only read the history of a candidate
+ * assigned to them, or of that candidate's applications and interviews.
+ * Anything else answers 404, the same as a made-up id.
+ */
+async function assertRecordVisible(
+  user: { _id: string; roles: string[] },
+  resourceType: string,
+  resourceId: string
+): Promise<void> {
+  const notFound = () =>
+    new AppError(404, RECORD_NOT_FOUND.code, RECORD_NOT_FOUND.message);
+  if (!mongoose.isValidObjectId(resourceId)) throw notFound();
+
+  let candidateId: unknown = resourceId;
+  if (resourceType === 'application') {
+    const app = await Application.findById(resourceId).select('candidateId');
+    if (!app) throw notFound();
+    candidateId = app.candidateId;
+  } else if (resourceType === 'interview') {
+    const interview = await Interview.findById(resourceId).select('candidateId');
+    if (!interview) throw notFound();
+    candidateId = interview.candidateId;
+  }
+  await assertCandidateVisible(user, candidateId, RECORD_NOT_FOUND);
+}
+
 const canReadRecordLogs = catchAsync(async (req, _res, next) => {
   const user = req.user!;
+  const { resourceType, resourceId } = req.params;
+
+  // Checked first, so holding activityLogs.read (e.g. interviewer + account
+  // manager) does not get a restricted user round it.
+  if (isCandidateScoped(user) && CANDIDATE_RECORDS.includes(resourceType)) {
+    await assertRecordVisible(user, resourceType, resourceId);
+  }
+
   if (hasPermission(user, 'activityLogs', 'read')) return next();
 
-  const rule = RECORD_READ_PERMISSION[req.params.resourceType];
+  const rule = RECORD_READ_PERMISSION[resourceType];
   if (
     rule &&
     user.appAccess.includes('ats') &&

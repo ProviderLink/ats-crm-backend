@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import { Server } from 'socket.io';
 import { env } from '../config/env';
 import { hasPermission } from '../shared/middleware/authorize';
+import { isCandidateScoped } from '../shared/utils/candidateScope';
 import {
   initPresence,
   registerPresenceHandlers,
@@ -58,7 +59,13 @@ export const initializeAtsSocket = (io: Server): void => {
       ['team', 'team'],
       ['scorecards', 'interviewScorecards'],
     ];
+    // These rooms carry every candidate's data. A restricted user (interviewer)
+    // may only see their assigned candidates, so they stay out of them; they
+    // get their own interviews through their `user:` room instead.
+    const CANDIDATE_ROOMS = ['applications', 'candidates', 'scorecards'];
+    const scoped = isCandidateScoped({ _id: String(decoded._id), roles });
     for (const [room, resource] of ROOM_PERMISSIONS) {
+      if (scoped && CANDIDATE_ROOMS.includes(room)) continue;
       if (hasPermission(permUser, resource, 'read')) socket.join(room);
     }
 

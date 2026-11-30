@@ -6,6 +6,12 @@ import {
 } from '../../shared/utils/interviewerScope';
 import { sendSuccess } from '../../shared/utils/response';
 import {
+  assertCandidateVisible,
+  assignedCandidateIds,
+  inScope,
+} from '../../shared/utils/candidateScope';
+import AppError from '../../shared/utils/AppError';
+import {
   createScorecard,
   getScorecardById,
   getScorecardsByCandidate,
@@ -20,6 +26,8 @@ export const createInterviewScorecard = catchAsync(
     // interviewerId defaults to the logged-in user when the client omits it
     // (J2: encoding the "log on behalf of another interviewer" capability).
     const body = req.body;
+    // A restricted user may only score a candidate assigned to them.
+    await assertCandidateVisible(req.user!, body.candidateId);
     // An interviewer-only user logs scorecards for themselves only.
     const interviewerId = isInterviewerOnly(req)
       ? createdBy
@@ -46,6 +54,9 @@ export const listInterviewScorecards = catchAsync(
       string | undefined
     >;
 
+    // A restricted user (interviewer) only sees their assigned candidates.
+    await assertCandidateVisible(req.user!, candidateId);
+
     const result = await getScorecardsByCandidate(candidateId!, {
       page: page !== undefined ? Number(page) : undefined,
       limit: limit !== undefined ? Number(limit) : undefined,
@@ -65,6 +76,13 @@ export const getInterviewScorecard = catchAsync(
   async (req: Request, res: Response) => {
     const { id } = req.params;
     const scorecard = await getScorecardById(id);
+    if (!inScope(await assignedCandidateIds(req.user!), scorecard.candidateId)) {
+      throw new AppError(
+        404,
+        'INTERVIEW_SCORECARD_NOT_FOUND',
+        'Interview scorecard not found'
+      );
+    }
     sendSuccess(res, scorecard, 'Interview scorecard retrieved', 200);
   }
 );
@@ -86,6 +104,10 @@ export const updateInterviewScorecard = catchAsync(
 
     if (isInterviewerOnly(req)) {
       const existing = await getScorecardById(id);
+      await assertCandidateVisible(req.user!, existing.candidateId, {
+        code: 'INTERVIEW_SCORECARD_NOT_FOUND',
+        message: 'Interview scorecard not found',
+      });
       assertOneOf(
         String(performedBy),
         [existing.interviewerId, existing.createdBy],

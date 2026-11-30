@@ -23,6 +23,11 @@ import { getJobById } from '../jobs/job.service';
 import * as candidateService from './candidate.service';
 import Candidate from './candidate.model';
 import * as tableService from './candidate.table.service';
+import {
+  assertCandidateVisible,
+  assignedCandidateIds,
+  limitToScope,
+} from '../../shared/utils/candidateScope';
 
 export const getAllCandidates = catchAsync(
   async (req: Request, res: Response) => {
@@ -89,6 +94,9 @@ export const getAllCandidates = catchAsync(
             .filter(Boolean)
         : undefined;
 
+    // A restricted user (interviewer) only sees their assigned candidates.
+    const scope = await assignedCandidateIds(req.user!);
+
     const result = await candidateService.getAllCandidates({
       status,
       inTalentPool,
@@ -103,7 +111,7 @@ export const getAllCandidates = catchAsync(
             ? Math.max(ids.length, 1)
             : undefined,
       includeIneligible,
-      ids,
+      ids: limitToScope(ids, scope),
       slim: slimStr === '1' || slimStr === 'true',
     });
 
@@ -126,7 +134,9 @@ const TABLE_SORTS = [
   'lowest_score',
 ] as const;
 
-function parseTableQuery(req: Request): tableService.TableQuery {
+async function parseTableQuery(
+  req: Request
+): Promise<tableService.TableQuery> {
   const { tab, jobId, q, sort, page, limit } = req.query as Record<
     string,
     string | undefined
@@ -142,12 +152,16 @@ function parseTableQuery(req: Request): tableService.TableQuery {
       : 'newest',
     page: Math.max(1, Number(page) || 1),
     limit: Math.min(100, Math.max(1, Number(limit) || 20)),
+    // A restricted user (interviewer) only sees their assigned candidates.
+    allowedIds: await assignedCandidateIds(req.user!),
   };
 }
 
 export const getCandidateTable = catchAsync(
   async (req: Request, res: Response) => {
-    const result = await tableService.getCandidateTable(parseTableQuery(req));
+    const result = await tableService.getCandidateTable(
+      await parseTableQuery(req)
+    );
     sendSuccess(res, result.candidates, 'Candidates retrieved', 200, {
       total: result.total,
       page: result.page,
@@ -160,7 +174,9 @@ export const getCandidateTable = catchAsync(
 
 export const getCandidateTableIds = catchAsync(
   async (req: Request, res: Response) => {
-    const { ids } = await tableService.resolveTable(parseTableQuery(req));
+    const { ids } = await tableService.resolveTable(
+      await parseTableQuery(req)
+    );
     sendSuccess(res, ids, 'Candidate ids retrieved');
   }
 );
@@ -168,6 +184,7 @@ export const getCandidateTableIds = catchAsync(
 export const getCandidateById = catchAsync(
   async (req: Request, res: Response) => {
     const { id } = req.params;
+    await assertCandidateVisible(req.user!, id);
     const candidate = await candidateService.getCandidateById(id, false);
 
     // Permanently ineligible candidates — admin-only access
@@ -194,6 +211,7 @@ export const getCandidateById = catchAsync(
 export const getCandidateFile = catchAsync(
   async (req: Request, res: Response) => {
     const { id, kind } = req.params as { id: string; kind: CandidateFileKind };
+    await assertCandidateVisible(req.user!, id);
     const candidate = await Candidate.findById(id).select(
       'resumeUrl resumeOriginalName portfolioFileUrl portfolioFileName eligibilityStatus'
     );

@@ -31,6 +31,11 @@ export interface TableQuery {
   sort: TableSort;
   page: number;
   limit: number;
+  /**
+   * When set, only these candidate ids are visible (rows and tab counts).
+   * Used to limit restricted users to their assigned candidates.
+   */
+  allowedIds?: string[];
 }
 
 interface SlimCandidate {
@@ -142,7 +147,7 @@ export function computeTable(
   ids: string[];
   counts: Record<TableTab, number>;
 } {
-  const { candidates, apps: slimApps } = data;
+  const { candidates: allCandidates, apps: slimApps } = data;
 
   const appsByCandidate = new Map<string, SlimApp[]>();
   for (const a of slimApps) {
@@ -157,7 +162,7 @@ export function computeTable(
   // Same defensive fallback the browser used: when no approved application
   // exists at all, fall back to approved candidates that hold no application.
   const fallbackIds = new Set(
-    candidates
+    allCandidates
       .filter(
         c =>
           c.status === 'approved' &&
@@ -172,6 +177,13 @@ export function computeTable(
       : fallbackIds.size > 0
         ? fallbackIds
         : pipelineIds;
+
+  // The tab rules above are worked out on everyone, so a restricted user sees
+  // exactly the rows an admin would, minus the candidates outside their scope.
+  const allowed = query.allowedIds ? new Set(query.allowedIds) : null;
+  const candidates = allowed
+    ? allCandidates.filter(c => allowed.has(c._id))
+    : allCandidates;
 
   // In Review: a new applicant, or a returning one (approved, hired or in the
   // Talent Pool) whose application to another job is waiting for review.

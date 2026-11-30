@@ -44,7 +44,9 @@ function extractPublicId(
   url: string,
   resourceType: 'raw' | 'image' | 'video'
 ): string | null {
-  const match = url.split('?')[0].match(/\/upload\/(?:v\d+\/)?(.+)$/);
+  const match = url
+    .split('?')[0]
+    .match(/\/(?:upload|private|authenticated)\/(?:v\d+\/)?(.+)$/);
   if (!match) return null;
   let publicId = match[1];
   try {
@@ -173,19 +175,38 @@ async function main() {
     }
 
     // Cloudinary assets
-    const assets: Array<{ pid: string; type: 'raw' | 'image' | 'video' }> = [];
+    const assets: Array<{
+      pid: string;
+      type: 'raw' | 'image' | 'video';
+      delivery?: 'private' | 'authenticated';
+    }> = [];
     const resumePid = c.resumeUrl ? extractPublicId(c.resumeUrl, 'raw') : null;
     const avatarPid = c.avatar ? extractPublicId(c.avatar, 'image') : null;
     const videoPid =
       c.videoIntroSource === 'cloudinary' && c.videoIntroUrl
         ? extractPublicId(c.videoIntroUrl, 'video')
         : null;
-    if (resumePid) assets.push({ pid: resumePid, type: 'raw' });
+    // Resumes are login-only (`authenticated`) assets since the resume
+    // lock-down; older ones may still be public until migrated.
+    if (resumePid)
+      assets.push({
+        pid: resumePid,
+        type: 'raw',
+        ...(c.resumeUrl?.includes('/raw/authenticated/') && {
+          delivery: 'authenticated' as const,
+        }),
+        ...(c.resumeUrl?.includes('/raw/private/') && {
+          delivery: 'private' as const,
+        }),
+      });
     if (avatarPid) assets.push({ pid: avatarPid, type: 'image' });
     if (videoPid) assets.push({ pid: videoPid, type: 'video' });
 
     for (const a of assets) {
-      await cloudinary.uploader.destroy(a.pid, { resource_type: a.type });
+      await cloudinary.uploader.destroy(a.pid, {
+        resource_type: a.type,
+        type: a.delivery ?? 'upload',
+      });
       cloudinaryDeleted++;
     }
 

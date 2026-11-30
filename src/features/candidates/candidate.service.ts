@@ -3,6 +3,7 @@ import { cachedList } from '../../shared/utils/listCache';
 import { deleteFromCloudinary } from '../../config/cloudinary';
 import { runResumeParsing } from '../../jobs';
 import { AppError } from '../../shared/utils/AppError';
+import { parseStoredFileUrl } from '../../shared/utils/candidateFiles';
 import logger from '../../shared/utils/logger';
 import { emitToAts } from '../../sockets';
 import ActivityLog from '../activity-logs/activityLog.model';
@@ -49,6 +50,13 @@ function extractCloudinaryPublicId(
     publicId = publicId.replace(/\.[^.]+$/, '');
   }
   return publicId;
+}
+
+/** Delete a stored resume or portfolio file (public or private) from Cloudinary. */
+async function deleteCandidateFile(url: string | null | undefined) {
+  const file = parseStoredFileUrl(url);
+  if (file?.resourceType === 'raw')
+    await deleteFromCloudinary(file.publicId, 'raw', file.type);
 }
 
 /** A candidate as list endpoints return it by default: everything but the resume text. */
@@ -666,10 +674,7 @@ export const discardNewCandidate = async (id: string): Promise<void> => {
     Application.deleteMany({ candidateId: id }),
     ActivityLog.deleteMany({ resourceId: id }),
   ]);
-  if (candidate.resumeUrl) {
-    const publicId = extractCloudinaryPublicId(candidate.resumeUrl, 'raw');
-    if (publicId) await deleteFromCloudinary(publicId, 'raw');
-  }
+  await deleteCandidateFile(candidate.resumeUrl);
 };
 
 export const deleteCandidate = async (
@@ -702,18 +707,9 @@ export const deleteCandidate = async (
     );
   }
 
-  if (candidate.resumeUrl) {
-    const publicId = extractCloudinaryPublicId(candidate.resumeUrl, 'raw');
-    if (publicId) await deleteFromCloudinary(publicId, 'raw');
-  }
+  await deleteCandidateFile(candidate.resumeUrl);
 
-  if (candidate.portfolioFileUrl) {
-    const publicId = extractCloudinaryPublicId(
-      candidate.portfolioFileUrl,
-      'raw'
-    );
-    if (publicId) await deleteFromCloudinary(publicId, 'raw');
-  }
+  await deleteCandidateFile(candidate.portfolioFileUrl);
 
   if (candidate.avatar) {
     const publicId = extractCloudinaryPublicId(candidate.avatar, 'image');

@@ -23,6 +23,7 @@ import {
   getCandidateTable,
   getCandidateTableIds,
   getCandidateById,
+  getCandidateFile,
   publicParse,
   publicUploadAndParse,
   recheckCandidateAi,
@@ -289,6 +290,17 @@ router.post(
 );
 
 router.get('/:id', requirePermission('candidates', 'read'), getCandidateById);
+
+// Resume / portfolio file, for signed-in users who can read the candidate.
+router.get(
+  '/:id/files/:kind',
+  requirePermission('candidates', 'read'),
+  validate(
+    z.object({ id: objectId, kind: z.enum(['resume', 'portfolio']) }),
+    'params'
+  ),
+  getCandidateFile
+);
 
 router.patch(
   '/:id',

@@ -7,6 +7,7 @@ import {
   parseJsonResponse,
   withRetry,
 } from '../shared/utils/ai/index';
+import { serverFetchUrl } from '../shared/utils/candidateFiles';
 import { extractResumeText } from '../shared/utils/extract-resume-text';
 import logger from '../shared/utils/logger';
 import { runCandidacyValidation } from './aiCandidacyValidation.job';
@@ -167,7 +168,8 @@ async function readResume(
 
 async function download(url: string): Promise<Buffer | null> {
   try {
-    const res = await fetch(url, {
+    // Private files need a short-lived signed link; other URLs are used as is.
+    const res = await fetch(serverFetchUrl(url) ?? url, {
       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);

@@ -8,6 +8,11 @@ import { queueAiRecheck, runCandidateScoring } from '../../jobs';
 import AppError from '../../shared/utils/AppError';
 import catchAsync from '../../shared/utils/catchAsync';
 import { extractResumeText } from '../../shared/utils/extract-resume-text';
+import {
+  contentTypeFor,
+  serverFetchUrl,
+  type CandidateFileKind,
+} from '../../shared/utils/candidateFiles';
 import logger from '../../shared/utils/logger';
 import { parseResumeTextWithAI } from '../../shared/utils/parseResumeWithAI';
 import { takePublicAiSlot } from '../../shared/utils/publicAiBudget';
@@ -178,6 +183,67 @@ export const getCandidateById = catchAsync(
     }
 
     sendSuccess(res, candidate, 'Candidate retrieved', 200);
+  }
+);
+
+/**
+ * GET /:id/files/:kind — stream a candidate's resume or portfolio file to a
+ * signed-in user who may read the candidate. The file itself is private in
+ * Cloudinary; this is the only way to open it.
+ */
+export const getCandidateFile = catchAsync(
+  async (req: Request, res: Response) => {
+    const { id, kind } = req.params as { id: string; kind: CandidateFileKind };
+    const candidate = await Candidate.findById(id).select(
+      'resumeUrl resumeOriginalName portfolioFileUrl portfolioFileName eligibilityStatus'
+    );
+    if (!candidate) {
+      throw new AppError(404, 'CANDIDATE_NOT_FOUND', 'Candidate not found');
+    }
+
+    // Same rule as reading the candidate: permanently ineligible is admin-only.
+    if (
+      candidate.eligibilityStatus === 'permanently_ineligible' &&
+      !req.user!.roles.includes('admin')
+    ) {
+      throw new AppError(
+        403,
+        'CANDIDATE_PERMANENTLY_INELIGIBLE',
+        'This candidate is permanently ineligible'
+      );
+    }
+
+    const stored =
+      kind === 'resume' ? candidate.resumeUrl : candidate.portfolioFileUrl;
+    const filename =
+      (kind === 'resume'
+        ? candidate.resumeOriginalName
+        : candidate.portfolioFileName) || kind;
+    const fetchUrl = serverFetchUrl(stored);
+    if (!fetchUrl) {
+      throw new AppError(404, 'FILE_NOT_FOUND', 'File not found');
+    }
+
+    const upstream = await fetch(fetchUrl, {
+      signal: AbortSignal.timeout(20_000),
+    }).catch(() => null);
+    if (!upstream?.ok) {
+      logger.error('Candidate file download failed', {
+        candidateId: id,
+        kind,
+        status: upstream?.status,
+      });
+      throw new AppError(404, 'FILE_NOT_FOUND', 'File not found');
+    }
+    const body = Buffer.from(await upstream.arrayBuffer());
+
+    res.set({
+      'Content-Type': contentTypeFor(filename),
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.status(200).send(body);
   }
 );
 

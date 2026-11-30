@@ -22,6 +22,9 @@ const required = [
   'SENTRY_DSN',
   'ATS_FRONTEND_URL',
   'CRM_FRONTEND_URL',
+  // Public origin of this API (e.g. https://api.example.com), used to build
+  // the signed-in links to candidate resumes and portfolio files.
+  'API_PUBLIC_URL',
 ] as const;
 
 for (const key of required) {
@@ -54,4 +57,5 @@ export const env = {
   SENTRY_DSN: process.env.SENTRY_DSN!,
   ATS_FRONTEND_URL: process.env.ATS_FRONTEND_URL!,
   CRM_FRONTEND_URL: process.env.CRM_FRONTEND_URL!,
+  API_PUBLIC_URL: process.env.API_PUBLIC_URL!,
 };

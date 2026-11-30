@@ -1,6 +1,7 @@
 import { cachedList } from '../../shared/utils/listCache';
 import { safeEmitToAts } from '../../sockets';
 import { disconnectUser } from '../../sockets/presence';
+import { bumpTokenVersion } from '../../shared/utils/sessionRevocation';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
@@ -402,16 +403,23 @@ export const updateUser = async (
   if (!user) throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
 
   const changes: string[] = [];
+  // Set when the change alters what the user may do: their current access
+  // tokens (which carry roles and permissions) must stop working.
+  let endSessions = false;
   const label = (roles: string[]) =>
     [...roles]
       .sort()
       .map(r => r.replace(/_/g, ' '))
       .join(', ') || 'none';
+  // Compared after all edits: a role save rebuilds permissions from the role
+  // defaults, which can remove extra rights even when the roles are the same.
+  const permissionsBefore = JSON.stringify(user.permissions ?? {});
   if (input.roles !== undefined) {
     const before = label(user.roles);
     const after = label(input.roles);
     if (before !== after) {
       changes.push(`Roles changed from "${before}" to "${after}"`);
+      endSessions = true;
     }
     user.roles = input.roles as UserRole[];
     user.appAccess = deriveAppAccess(input.roles) as AppAccess[];
@@ -437,6 +445,7 @@ export const updateUser = async (
     changes.push('Permissions updated');
     user.permissions = input.permissions;
     user.markModified('permissions');
+    endSessions = true;
   }
   if (input.isActive !== undefined && input.isActive !== user.isActive) {
     changes.push(input.isActive ? 'Account activated' : 'Account deactivated');
@@ -447,10 +456,19 @@ export const updateUser = async (
     // stays valid for its full lifetime.
     user.refreshTokenAts = null;
     user.refreshTokenCrm = null;
+    endSessions = true;
   }
 
+  if (JSON.stringify(user.permissions ?? {}) !== permissionsBefore) {
+    endSessions = true;
+  }
+
+  // Role and permission changes keep the refresh cookie, so the user's app
+  // quietly fetches a token with the new rights; deactivation cleared it above.
+  if (endSessions) bumpTokenVersion(user);
   await user.save();
-  if (input.isActive === false) disconnectUser(id);
+  // Reconnecting rejoins the realtime rooms with the new rights (or not at all).
+  if (endSessions) disconnectUser(id);
 
   createLog({
     action: 'updated',
@@ -490,7 +508,10 @@ export const updatePermissions = async (
 
   user.permissions = merged as unknown as UserPermissions;
   user.markModified('permissions');
+  // Tokens carry the old permissions: end them so the next request refreshes.
+  if (changedResources.length > 0) bumpTokenVersion(user);
   await user.save();
+  if (changedResources.length > 0) disconnectUser(id);
 
   createLog({
     action: 'permissions_updated',
@@ -759,7 +780,9 @@ export const revokeCrmAccess = async (
   user.refreshTokenAts = null;
   user.refreshTokenCrm = null;
   user.markModified('appAccess');
+  bumpTokenVersion(user);
   await user.save();
+  disconnectUser(id);
 
   createLog({
     action: 'revoked_crm',

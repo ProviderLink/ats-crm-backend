@@ -58,6 +58,7 @@ import * as activityLogService from '../../features/activity-logs/activityLog.se
 import { buildPermissionsForRoles } from '../../features/users/user.service';
 import type { UserRole } from '../../features/users/user.types';
 import errorHandler from '../middleware/errorHandler';
+import * as sessionRevocation from './sessionRevocation';
 import {
   inScope,
   isCandidateScoped,
@@ -131,6 +132,11 @@ let interviewDistinctCalls = 0;
 
 beforeEach(() => {
   interviewDistinctCalls = 0;
+  // Every test token belongs to a live session.
+  mock.method(sessionRevocation, 'getSessionState', async () => ({
+    tokenVersion: 0,
+    isActive: true,
+  }));
   // The interviewer sits on one interview, with candidate ASSIGNED.
   mock.method(Interview, 'distinct', (field: string, filter: any) => {
     interviewDistinctCalls++;

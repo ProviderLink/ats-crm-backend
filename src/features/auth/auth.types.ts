@@ -15,4 +15,6 @@ export interface AuthTokenPayload {
   candidateRef: string | null;
   /** ATS Client document ID — only set for client users */
   clientRef: string | null;
+  /** The user's tokenVersion when the token was issued. */
+  tv: number;
 }

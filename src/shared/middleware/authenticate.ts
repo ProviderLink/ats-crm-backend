@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { env } from '../../config/env';
 import AppError from '../utils/AppError';
 import catchAsync from '../utils/catchAsync';
+import { isAccessTokenCurrent } from '../utils/sessionRevocation';
 
 const authenticate = catchAsync(
   async (req: Request, _res: Response, next: NextFunction) => {
@@ -22,6 +23,13 @@ const authenticate = catchAsync(
         throw new AppError(401, 'AUTH_TOKEN_EXPIRED', 'Token expired');
       }
       throw new AppError(401, 'AUTH_TOKEN_INVALID', 'Invalid token');
+    }
+
+    // A valid signature is not enough: the session may have been ended since
+    // (logout, deactivation, password or role change). Still a 401, so the
+    // frontend tries its refresh cookie, which works only if the session lives.
+    if (!(await isAccessTokenCurrent(decoded))) {
+      throw new AppError(401, 'AUTH_TOKEN_REVOKED', 'Session has ended');
     }
 
     req.user = {

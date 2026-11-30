@@ -3,6 +3,7 @@ import { Server } from 'socket.io';
 import { env } from '../config/env';
 import { hasPermission } from '../shared/middleware/authorize';
 import { isCandidateScoped } from '../shared/utils/candidateScope';
+import { checkSessionOnHandshake, sessionEnded } from './sessionCheck';
 import {
   initPresence,
   registerPresenceHandlers,
@@ -13,6 +14,8 @@ import {
 export const initializeAtsSocket = (io: Server): void => {
   const ats = io.of('/ats');
   initPresence(ats);
+
+  checkSessionOnHandshake(ats);
 
   ats.on('connection', socket => {
     const token =
@@ -29,6 +32,15 @@ export const initializeAtsSocket = (io: Server): void => {
       decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as jwt.JwtPayload;
       socket.data.user = decoded;
     } catch {
+      socket.disconnect(true);
+      return;
+    }
+
+    // Same check as the REST API, looked up during the handshake: a token
+    // from an ended session (logout, deactivation, role change) must not keep
+    // a realtime connection. The client answers this server close by
+    // refreshing its token and reconnecting.
+    if (sessionEnded(socket)) {
       socket.disconnect(true);
       return;
     }

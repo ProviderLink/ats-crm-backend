@@ -15,6 +15,7 @@ const sockets = new Map<string, Set<string>>();
 const pendingOffline = new Map<string, NodeJS.Timeout>();
 
 let ats: Namespace | null = null;
+let crm: Namespace | null = null;
 
 const announce = (userId: string, online: boolean): void => {
   try {
@@ -84,11 +85,26 @@ export const initPresence = (namespace: Namespace): void => {
   ats = namespace;
 };
 
-/** Force-close every ATS socket of a user (logout / deactivation). */
-export const disconnectUser = (userId: string): void => {
-  try {
-    ats?.in(`user:${userId}`).disconnectSockets(true);
-  } catch {
-    // Best effort: logout must not fail because of presence.
+/** Lets `disconnectUser` reach the CRM namespace too. */
+export const initCrmDisconnect = (namespace: Namespace): void => {
+  crm = namespace;
+};
+
+/**
+ * Force-close a user's sockets (logout, deactivation, role or permission
+ * change). Both apps by default; pass `apps` to close only some.
+ */
+export const disconnectUser = (
+  userId: string,
+  apps: ('ats' | 'crm')[] = ['ats', 'crm']
+): void => {
+  for (const app of apps) {
+    try {
+      (app === 'ats' ? ats : crm)
+        ?.in(`user:${userId}`)
+        .disconnectSockets(true);
+    } catch {
+      // Best effort: logout must not fail because of presence.
+    }
   }
 };

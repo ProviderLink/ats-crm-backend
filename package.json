@@ -24,6 +24,7 @@
     "dedupe:activity-logs": "ts-node --transpile-only src/scripts/dedupe-activity-logs.ts",
     "cleanup:activity-indexes": "ts-node --transpile-only src/scripts/cleanup-activity-indexes.ts",
     "migrate:private-resumes": "ts-node --transpile-only src/scripts/migrate-private-resumes.ts",
+    "undo:token-version": "ts-node --transpile-only src/scripts/remove-token-version.ts",
     "test": "node --test --require ts-node/register/transpile-only 'src/**/*.test.ts'"
   },
   "dependencies": {
@@ -68,6 +69,7 @@
     "@types/sanitize-html": "^2.16.1",
     "@types/winston": "^2.4.4",
     "@types/xlsx": "^0.0.36",
+    "socket.io-client": "^4.8.4",
     "ts-node": "^10.9.2",
     "ts-node-dev": "^2.0.0",
     "typescript": "^5.3.0"

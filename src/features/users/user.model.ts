@@ -88,6 +88,9 @@ const userSchema = new Schema(
     passwordHash: { type: String, required: true },
     refreshTokenAts: { type: String, default: null },
     refreshTokenCrm: { type: String, default: null },
+    // Copied into every access token as `tv`; raising it ends them all at
+    // once (see shared/utils/sessionRevocation.ts). Missing counts as 0.
+    tokenVersion: { type: Number, default: 0 },
     passwordResetToken: { type: String, default: null },
     passwordResetExpires: { type: Date, default: null },
     inviteToken: { type: String, default: null },
@@ -114,6 +117,7 @@ userSchema.methods.toSafeObject = function (): SafeUser {
   delete raw['passwordHash'];
   delete raw['refreshTokenAts'];
   delete raw['refreshTokenCrm'];
+  delete raw['tokenVersion'];
   delete raw['passwordResetToken'];
   delete raw['inviteToken'];
   raw['_id'] = String(raw['_id']);

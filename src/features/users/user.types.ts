@@ -45,6 +45,8 @@ export interface IUser {
   passwordHash: string;
   refreshTokenAts: string | null;
   refreshTokenCrm: string | null;
+  /** Raised to end every access token at once. Missing on old records = 0. */
+  tokenVersion?: number;
   passwordResetToken: string | null;
   passwordResetExpires: Date | null;
   inviteToken: string | null;
@@ -64,6 +66,7 @@ export type SafeUser = Omit<
   | 'passwordHash'
   | 'refreshTokenAts'
   | 'refreshTokenCrm'
+  | 'tokenVersion'
   | 'passwordResetToken'
   | 'inviteToken'
 >;

@@ -5,6 +5,7 @@ import { env } from '../../config/env';
 import AppError from '../../shared/utils/AppError';
 import { sendEmail } from '../../shared/utils/email';
 import { disconnectUser } from '../../sockets/presence';
+import { bumpTokenVersion } from '../../shared/utils/sessionRevocation';
 import { createLog } from '../activity-logs/activityLog.service';
 import User from '../users/user.model';
 import type { AuthTokenPayload, LoginInput } from './auth.types';
@@ -68,6 +69,7 @@ export const login = async (input: LoginInput, ip?: string) => {
     >,
     candidateRef: user.candidateRef ? String(user.candidateRef) : null,
     clientRef: user.clientRef ? String(user.clientRef) : null,
+    tv: user.tokenVersion ?? 0,
   };
 
   const accessToken = jwt.sign(payload, env.JWT_ACCESS_SECRET, {
@@ -110,9 +112,16 @@ export const logout = async (userId: string, app?: 'ats' | 'crm') => {
       user.refreshTokenAts = null;
       user.refreshTokenCrm = null;
     }
+    // End the access token right away instead of when it expires. This ends
+    // the access tokens of both apps; the app still signed in keeps its
+    // refresh cookie and quietly gets a new one on its next request.
+    bumpTokenVersion(user);
     await user.save();
-    // Close the ATS sockets now so the presence dot clears immediately.
-    if (app !== 'crm') disconnectUser(String(user._id));
+    // Close the signed-out app's sockets now; the presence dot clears at once.
+    disconnectUser(
+      String(user._id),
+      app === 'crm' ? ['crm'] : app === 'ats' ? ['ats'] : ['ats', 'crm']
+    );
   }
 };
 
@@ -159,6 +168,7 @@ export const refreshToken = async (
     >,
     candidateRef: user.candidateRef ? String(user.candidateRef) : null,
     clientRef: user.clientRef ? String(user.clientRef) : null,
+    tv: user.tokenVersion ?? 0,
   };
 
   const accessToken = jwt.sign(payload, env.JWT_ACCESS_SECRET, {
@@ -309,7 +319,9 @@ export const resetPassword = async (token: string, password: string) => {
   if (viaInvite) user.isActive = true;
   user.refreshTokenAts = null;
   user.refreshTokenCrm = null;
+  bumpTokenVersion(user);
   await user.save();
+  disconnectUser(String(user._id));
 
   createLog({
     action: viaInvite ? 'invite_accepted' : 'password_reset',
@@ -341,7 +353,9 @@ export const changePassword = async (
   user.passwordHash = await bcrypt.hash(newPassword, 12);
   user.refreshTokenAts = null;
   user.refreshTokenCrm = null;
+  bumpTokenVersion(user);
   await user.save();
+  disconnectUser(String(user._id));
 
   createLog({
     action: 'password_changed',

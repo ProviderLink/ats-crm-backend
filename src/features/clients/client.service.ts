@@ -7,6 +7,7 @@ import Assignment from '../assignments/assignment.model';
 import Job from '../jobs/job.model';
 import User from '../users/user.model';
 import { disconnectUser } from '../../sockets/presence';
+import { BUMP_TOKEN_VERSION } from '../../shared/utils/sessionRevocation';
 import Client from './client.model';
 import type {
   ClientNote,
@@ -393,7 +394,10 @@ export const deleteClient = async (
   if (logins.length > 0) {
     await User.updateMany(
       { clientRef: id },
-      { $set: { isActive: false, refreshTokenAts: null, refreshTokenCrm: null } }
+      {
+        $set: { isActive: false, refreshTokenAts: null, refreshTokenCrm: null },
+        ...BUMP_TOKEN_VERSION,
+      }
     );
     logins.forEach(u => disconnectUser(String(u._id)));
   }

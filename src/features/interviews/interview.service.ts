@@ -212,6 +212,8 @@ const assertNoConflicts = async (params: {
 
 const loadGetAllInterviews = async (filters: {
   candidateId?: string;
+  /** Only these candidates (a restricted user's scope). */
+  candidateIds?: string[];
   jobId?: string;
   applicationId?: string;
   status?: string;
@@ -237,6 +239,14 @@ const loadGetAllInterviews = async (filters: {
 
   const query: Record<string, unknown> = {};
   if (candidateId !== undefined) query['candidateId'] = candidateId;
+  if (filters.candidateIds !== undefined) {
+    query['candidateId'] =
+      candidateId === undefined
+        ? { $in: filters.candidateIds }
+        : filters.candidateIds.includes(String(candidateId))
+          ? candidateId
+          : { $in: [] };
+  }
   if (jobId !== undefined) query['jobId'] = jobId;
   if (applicationId !== undefined) query['applicationId'] = applicationId;
   if (status !== undefined) query['status'] = status;
@@ -380,7 +390,14 @@ export const createInterview = async (
     logger.error('Failed to send interview scheduled emails', err);
   });
 
-  emitToAts('applications', 'interview:created', safeInterview);
+  // Restricted users (interviewers) are not in the 'applications' room, so the
+  // interview also goes to each of its interviewers directly.
+  emitToAts(
+    'applications',
+    'interview:created',
+    safeInterview,
+    safeInterview.interviewerIds
+  );
   return safeInterview;
 };
 
@@ -392,6 +409,8 @@ export const updateInterview = async (
   const interview = await Interview.findById(id);
   if (!interview)
     throw new AppError(404, 'INTERVIEW_NOT_FOUND', 'Interview not found');
+  // Kept so an interviewer taken off the interview still hears about it.
+  const previousInterviewerIds = interview.interviewerIds.map(String);
 
   if (interview.status === 'completed' || interview.status === 'cancelled') {
     throw new AppError(
@@ -568,7 +587,9 @@ export const updateInterview = async (
     });
   }
 
-  emitToAts('applications', 'interview:updated', safeInterview);
+  emitToAts('applications', 'interview:updated', safeInterview, [
+    ...new Set([...previousInterviewerIds, ...safeInterview.interviewerIds]),
+  ]);
   return safeInterview;
 };
 
@@ -616,7 +637,12 @@ export const cancelInterview = async (
     logger.error('Failed to send interview cancelled emails', err);
   });
 
-  emitToAts('applications', 'interview:updated', safeInterview);
+  emitToAts(
+    'applications',
+    'interview:updated',
+    safeInterview,
+    safeInterview.interviewerIds
+  );
   return safeInterview;
 };
 
@@ -673,7 +699,7 @@ export const submitFeedback = async (
   });
 
   const result = await attachInterviewerNames(interview.toSafeObject());
-  emitToAts('applications', 'interview:updated', result);
+  emitToAts('applications', 'interview:updated', result, result.interviewerIds);
   return result;
 };
 

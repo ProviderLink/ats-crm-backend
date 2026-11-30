@@ -26,12 +26,17 @@ export const initializeSockets = (server: HttpServer): void => {
 export const emitToAts = (
   room: string,
   event: string,
-  payload: unknown
+  payload: unknown,
+  /** Also deliver to these users' own rooms (each socket gets it once). */
+  alsoToUserIds: unknown[] = []
 ): void => {
   // Drop the cached Candidates-table data before clients refetch it.
   onRealtimeEmit(room);
   invalidateListsForRoom(room);
-  io.of('/ats').to(room).emit(event, payload);
+  const userRooms = alsoToUserIds.map(id => `user:${String(id)}`);
+  io.of('/ats')
+    .to([room, ...userRooms])
+    .emit(event, payload);
 };
 
 export const emitToCrm = (

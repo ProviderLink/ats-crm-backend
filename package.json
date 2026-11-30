@@ -22,7 +22,9 @@
     "migrate:activity-timestamps": "ts-node --transpile-only src/scripts/migrate-activity-timestamps.ts",
     "backfill:activity-performers": "ts-node --transpile-only src/scripts/backfill-activity-performers.ts",
     "dedupe:activity-logs": "ts-node --transpile-only src/scripts/dedupe-activity-logs.ts",
-    "cleanup:activity-indexes": "ts-node --transpile-only src/scripts/cleanup-activity-indexes.ts"
+    "cleanup:activity-indexes": "ts-node --transpile-only src/scripts/cleanup-activity-indexes.ts",
+    "migrate:private-resumes": "ts-node --transpile-only src/scripts/migrate-private-resumes.ts",
+    "test": "node --test --require ts-node/register/transpile-only 'src/**/*.test.ts'"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.4.0",

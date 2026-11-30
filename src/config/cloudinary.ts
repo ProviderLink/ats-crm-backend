@@ -1,5 +1,6 @@
 import { v2 as cloudinary } from 'cloudinary';
 import { AppError } from '../shared/utils/AppError';
+import { withoutSignature } from '../shared/utils/candidateFiles';
 import { env } from './env';
 
 cloudinary.config({
@@ -19,6 +20,11 @@ export const uploadToCloudinary = async (
     folder === 'email-attachments'
       ? 'raw'
       : 'image';
+  // Candidate files are login-only: Cloudinary serves an `authenticated` asset
+  // only with a signature, in any form. (`private` is not enough: it protects
+  // the original only, and `fl_attachment` URLs still open it.) People get the
+  // files through the signed-in API (see shared/utils/candidateFiles.ts).
+  const isPrivate = folder === 'resumes' || folder === 'portfolios';
   try {
     const result = await new Promise<{ secure_url: string; public_id: string }>(
       (resolve, reject) => {
@@ -26,6 +32,7 @@ export const uploadToCloudinary = async (
           {
             folder: `ats/${folder}`,
             resource_type: resourceType,
+            ...(isPrivate && { type: 'authenticated' as const }),
             // Raw files only keep their extension if it is in the public id.
             ...(options.keepFilename && {
               filename_override: file.originalname,
@@ -41,7 +48,10 @@ export const uploadToCloudinary = async (
         stream.end(file.buffer);
       }
     );
-    return { url: result.secure_url, publicId: result.public_id };
+    return {
+      url: isPrivate ? withoutSignature(result.secure_url) : result.secure_url,
+      publicId: result.public_id,
+    };
   } catch {
     throw new AppError(500, 'FILE_UPLOAD_FAILED', 'File upload failed');
   }
@@ -49,11 +59,13 @@ export const uploadToCloudinary = async (
 
 export const deleteFromCloudinary = async (
   publicId: string,
-  resourceType: 'raw' | 'image' = 'image'
+  resourceType: 'raw' | 'image' = 'image',
+  type: 'upload' | 'private' | 'authenticated' = 'upload'
 ): Promise<void> => {
   try {
     const result = await cloudinary.uploader.destroy(publicId, {
       resource_type: resourceType,
+      type,
     });
     if (result?.result !== 'ok') {
       console.warn('Cloudinary delete did not report ok:', publicId, result);

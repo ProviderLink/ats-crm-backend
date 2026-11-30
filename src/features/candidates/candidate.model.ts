@@ -1,5 +1,6 @@
 import mongoose, { Document, model, Schema } from 'mongoose';
 import type { ICandidate } from './candidate.types';
+import { toCandidateFileApiUrl } from '../../shared/utils/candidateFiles';
 
 export interface ICandidateDocument
   extends
@@ -217,6 +218,18 @@ candidateSchema.methods.toSafeObject = function (): ICandidate {
   if (!raw['status']) raw['status'] = 'pending';
   if (!raw['eligibilityStatus']) raw['eligibilityStatus'] = 'eligible';
   if (!raw['legalHold']) raw['legalHold'] = false;
+  // Never hand out the storage URL of a resume or portfolio file: users get
+  // our signed-in route instead (see shared/utils/candidateFiles.ts).
+  raw['resumeUrl'] = toCandidateFileApiUrl(
+    raw['resumeUrl'] as string,
+    raw['_id'] as string,
+    'resume'
+  );
+  raw['portfolioFileUrl'] = toCandidateFileApiUrl(
+    raw['portfolioFileUrl'] as string | null,
+    raw['_id'] as string,
+    'portfolio'
+  );
   return raw as unknown as ICandidate;
 };
 

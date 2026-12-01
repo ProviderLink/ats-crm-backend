@@ -169,6 +169,26 @@ export const sendEmail = async (input: SendEmailInput): Promise<IEmail> => {
   return email.toSafeObject();
 };
 
+/**
+ * True when an application confirmation for this job has already gone to this
+ * candidate or this address. Earlier attempts that failed to send don't count.
+ */
+export const hasApplicationConfirmation = async (input: {
+  candidateId: string;
+  email: string;
+  jobId: string;
+}): Promise<boolean> => {
+  const escaped = input.email.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const sameAddress = new RegExp('^' + escaped + '$', 'i');
+  const found = await Email.exists({
+    'context.type': 'application_confirmation',
+    'context.jobId': input.jobId,
+    status: { $ne: 'failed' },
+    $or: [{ 'context.candidateId': input.candidateId }, { to: sameAddress }],
+  });
+  return found !== null;
+};
+
 export const markEmailAsRead = async (id: string): Promise<IEmail> => {
   const email = await Email.findByIdAndUpdate(
     id,

@@ -12,6 +12,7 @@ import * as candidateService from '../candidates/candidate.service';
 import * as emailService from '../emails/email.service';
 import * as settingsService from '../settings/settings.service';
 import * as jobService from './job.service';
+import { sendApplicationConfirmationOnce } from './applicationConfirmation';
 import { buildApplicationThanks } from './applicationThanks';
 import { isPastApplicationDeadline, toPublicJob } from './job.public';
 import { generateJobDraft } from './jobDraft.service';
@@ -302,17 +303,34 @@ export const applyToJob = catchAsync(async (req: Request, res: Response) => {
         jobTitle: job.title,
         senderName: settings.email.fromName || 'Arista ATS',
       });
-      emailService
-        .sendEmail({
-          to: [candidate.email],
-          ...message,
-          context: {
-            type: 'application_confirmation',
-            candidateId,
-            jobId,
-            applicationId: null,
-            interviewId: null,
-          },
+      const email = candidate.email;
+      // One confirmation per person per job: a second submit for the same
+      // job doesn't send another (see applicationConfirmation.ts).
+      sendApplicationConfirmationOnce(
+        { candidateId, email, jobId },
+        {
+          alreadySent: emailService.hasApplicationConfirmation,
+          send: () =>
+            emailService.sendEmail({
+              to: [email],
+              ...message,
+              context: {
+                type: 'application_confirmation',
+                candidateId,
+                jobId,
+                applicationId: null,
+                interviewId: null,
+              },
+            }),
+        }
+      )
+        .then(outcome => {
+          if (outcome === 'skipped') {
+            logger.info('Application confirmation already sent, skipped', {
+              candidateId,
+              jobId,
+            });
+          }
         })
         .catch(err => {
           logger.error('Application confirmation email failed', {

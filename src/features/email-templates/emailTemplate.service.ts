@@ -31,6 +31,14 @@ export const getTemplateById = async (id: string): Promise<IEmailTemplate> => {
   return template.toSafeObject();
 };
 
+/** The template with this id, or null when there is none. */
+export const findTemplateById = async (
+  id: string
+): Promise<IEmailTemplate | null> => {
+  const template = await EmailTemplate.findById(id);
+  return template ? template.toSafeObject() : null;
+};
+
 export const createTemplate = async (
   input: CreateEmailTemplateInput,
   createdBy: string

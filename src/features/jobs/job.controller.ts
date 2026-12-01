@@ -304,6 +304,12 @@ export const applyToJob = catchAsync(async (req: Request, res: Response) => {
       const { templateId, ...message } = await buildApplicationConfirmation({
         templateId: settings.applicationConfirmation.templateId,
         loadTemplate: emailTemplateService.findTemplateById,
+        candidate: {
+          firstName: candidate.firstName,
+          lastName: candidate.lastName,
+          email: candidate.email,
+          phone: candidate.phone,
+        },
         jobTitle: job.title,
         senderName: settings.email.fromName || 'Arista ATS',
       });

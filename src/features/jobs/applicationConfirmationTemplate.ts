@@ -6,12 +6,10 @@ import { buildApplicationThanks } from './applicationThanks';
  * picked or the picked one can't be used (deleted, switched off, or not an
  * application confirmation template).
  *
- * The email names only the job. The client stays confidential until a
- * candidate is hired, so a template's {{clientName}} is filled with our own
- * sender name, never the job's client. The candidate's own details (name,
- * email, phone) are left out on purpose: those placeholders are removed, as
- * are ones we don't fill (interview details, for example), rather than sent
- * as "{{...}}". Values put into the HTML body are escaped.
+ * The client stays confidential until a candidate is hired, so a template's
+ * {{clientName}} is filled with our own sender name, never the job's client.
+ * Values put into the HTML body are escaped, and placeholders we don't fill
+ * (interview details, for example) are removed rather than sent as "{{...}}".
  */
 
 export interface ConfirmationTemplate {
@@ -28,6 +26,12 @@ export interface ConfirmationInput {
   templateId: unknown;
   /** Loads a template by id; resolves null when it doesn't exist. */
   loadTemplate: (id: string) => Promise<ConfirmationTemplate | null>;
+  candidate: {
+    firstName: string;
+    lastName?: string;
+    email: string;
+    phone?: string;
+  };
   jobTitle: string;
   senderName: string;
 }
@@ -59,14 +63,6 @@ const fill = (
       : ''
   );
 
-/** Tidies the gap a removed placeholder leaves, e.g. "Dear ," -> "Dear,". */
-const tidy = (text: string) =>
-  text
-    .replace(/[ \t]+([,.!?;:])/g, '$1')
-    .replace(/(^|\n|>)[ \t]*[,;:][ \t]*/g, '$1')
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/[ \t]+(?=<\/|\n|$)/g, '');
-
 const isObjectIdLike = (v: string) => /^[a-f0-9]{24}$/i.test(v);
 
 /** The selected template when it is usable, otherwise null. */
@@ -88,7 +84,7 @@ export async function pickConfirmationTemplate(
 export async function buildApplicationConfirmation(
   input: ConfirmationInput
 ): Promise<ConfirmationMessage> {
-  const { jobTitle, senderName } = input;
+  const { candidate, jobTitle, senderName } = input;
   let tpl: ConfirmationTemplate | null = null;
   try {
     tpl = await pickConfirmationTemplate(input.templateId, input.loadTemplate);
@@ -98,13 +94,23 @@ export async function buildApplicationConfirmation(
 
   if (!tpl) {
     return {
-      ...buildApplicationThanks({ jobTitle, senderName }),
+      ...buildApplicationThanks({
+        firstName: candidate.firstName,
+        jobTitle,
+        senderName,
+      }),
       templateId: null,
     };
   }
 
-  // Only the job is named: candidate details are deliberately not filled.
+  const candidateName = [candidate.firstName, candidate.lastName]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
   const values: Record<string, string> = {
+    candidateName,
+    candidateEmail: candidate.email,
+    candidatePhone: candidate.phone ?? '',
     jobTitle,
     senderName,
     companyName: senderName,
@@ -112,12 +118,12 @@ export async function buildApplicationConfirmation(
     clientName: senderName,
   };
 
-  const subject = tidy(fill(tpl.subject, values, s => s))
+  const subject = fill(tpl.subject, values, s => s)
     .replace(/[\r\n]+/g, ' ')
     .trim();
-  const bodyHtml = tidy(fill(tpl.bodyHtml, values, escHtml));
+  const bodyHtml = fill(tpl.bodyHtml, values, escHtml);
   const bodyText = tpl.bodyText?.trim()
-    ? tidy(fill(tpl.bodyText, values, s => s))
+    ? fill(tpl.bodyText, values, s => s)
     : bodyHtml
         .replace(/<br\s*\/?>/gi, '\n')
         .replace(/<\/p>/gi, '\n\n')

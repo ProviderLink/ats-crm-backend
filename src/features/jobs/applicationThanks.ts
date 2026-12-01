@@ -8,15 +8,16 @@ const esc = (text: string) =>
 /**
  * The short thank-you sent when someone applies through the careers page.
  * Names the job and our sender name only: the client is never shown to a
- * candidate before they are hired, and the candidate's own name is left out.
+ * candidate before they are hired.
  */
 export function buildApplicationThanks(input: {
+  firstName: string;
   jobTitle: string;
   senderName: string;
 }): { subject: string; bodyHtml: string; bodyText: string } {
-  const { jobTitle, senderName } = input;
+  const { firstName, jobTitle, senderName } = input;
   const lines = [
-    'Hello,',
+    `Hi ${firstName},`,
     `Thank you for applying for the ${jobTitle} position. We have received your application and will be in touch if your profile is a good match.`,
     senderName,
   ];

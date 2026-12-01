@@ -1,5 +1,6 @@
 import mongoose, { Document, model, Schema } from 'mongoose';
-import type { IEmail } from './email.types';
+import { toEmailAttachmentApiUrl } from '../../shared/utils/emailAttachmentFiles';
+import type { IEmail, IEmailAttachment } from './email.types';
 
 export interface IEmailDocument
   extends Omit<IEmail, '_id' | 'templateId' | 'sentBy' | 'context'>, Document {
@@ -129,6 +130,16 @@ emailSchema.methods.toSafeObject = function (): IEmail {
     context['interviewId'] = context['interviewId']
       ? String(context['interviewId'])
       : null;
+  }
+  // Never hand out the storage URL of an attachment: users get our signed-in
+  // route instead (see shared/utils/emailAttachmentFiles.ts).
+  if (Array.isArray(raw['attachments'])) {
+    raw['attachments'] = (raw['attachments'] as IEmailAttachment[]).map(
+      (a, i) => ({
+        ...a,
+        url: toEmailAttachmentApiUrl(a.url, raw['_id'] as string, i),
+      })
+    );
   }
   return raw as unknown as IEmail;
 };

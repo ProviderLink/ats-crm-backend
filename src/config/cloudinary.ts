@@ -23,8 +23,12 @@ export const uploadToCloudinary = async (
   // Candidate files are login-only: Cloudinary serves an `authenticated` asset
   // only with a signature, in any form. (`private` is not enough: it protects
   // the original only, and `fl_attachment` URLs still open it.) People get the
-  // files through the signed-in API (see shared/utils/candidateFiles.ts).
-  const isPrivate = folder === 'resumes' || folder === 'portfolios';
+  // files through the signed-in API (see shared/utils/candidateFiles.ts and
+  // shared/utils/emailAttachmentFiles.ts).
+  const isPrivate =
+    folder === 'resumes' ||
+    folder === 'portfolios' ||
+    folder === 'email-attachments';
   try {
     const result = await new Promise<{ secure_url: string; public_id: string }>(
       (resolve, reject) => {

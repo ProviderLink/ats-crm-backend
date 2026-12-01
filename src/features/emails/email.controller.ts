@@ -3,6 +3,11 @@ import catchAsync from '../../shared/utils/catchAsync';
 import { sendSuccess } from '../../shared/utils/response';
 import { uploadToCloudinary } from '../../config/cloudinary';
 import { AppError } from '../../shared/utils/AppError';
+import { contentTypeFor } from '../../shared/utils/candidateFiles';
+import { assertCandidateVisible } from '../../shared/utils/candidateScope';
+import { downloadStoredFile } from '../../shared/utils/emailAttachmentFiles';
+import logger from '../../shared/utils/logger';
+import Email from './email.model';
 import * as emailService from './email.service';
 
 export const getAllEmails = catchAsync(async (req: Request, res: Response) => {
@@ -107,5 +112,51 @@ export const uploadAttachment = catchAsync(
       'Attachment uploaded',
       201
     );
+  }
+);
+
+/**
+ * GET /:id/attachments/:index — stream one attachment of an email to a
+ * signed-in user who may read emails. The file itself is login-only in
+ * Cloudinary; this is the only way to open it.
+ */
+export const getEmailAttachment = catchAsync(
+  async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const index = Number(req.params.index);
+    const email = await Email.findById(id).select('attachments context');
+    if (!email) {
+      throw new AppError(404, 'EMAIL_NOT_FOUND', 'Email not found');
+    }
+    // Defence in depth: a user limited to some candidates (who today has no
+    // email access at all) never gets another candidate's files.
+    if (email.context?.candidateId) {
+      await assertCandidateVisible(req.user!, email.context.candidateId, {
+        code: 'FILE_NOT_FOUND',
+        message: 'File not found',
+      });
+    }
+    const attachment = email.attachments?.[index];
+    let body: Buffer | null = null;
+    try {
+      body = await downloadStoredFile(attachment?.url);
+    } catch (error) {
+      logger.error('Email attachment download failed', {
+        emailId: id,
+        index,
+        error: (error as Error).message,
+      });
+    }
+    if (!attachment || !body) {
+      throw new AppError(404, 'FILE_NOT_FOUND', 'File not found');
+    }
+    const filename = attachment.filename || 'attachment';
+    res.set({
+      'Content-Type': contentTypeFor(filename),
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.status(200).send(body);
   }
 );

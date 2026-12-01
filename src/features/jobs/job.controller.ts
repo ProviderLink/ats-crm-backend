@@ -10,10 +10,11 @@ import { createLog } from '../activity-logs/activityLog.service';
 import * as applicationService from '../applications/application.service';
 import * as candidateService from '../candidates/candidate.service';
 import * as emailService from '../emails/email.service';
+import * as emailTemplateService from '../email-templates/emailTemplate.service';
 import * as settingsService from '../settings/settings.service';
 import * as jobService from './job.service';
 import { sendApplicationConfirmationOnce } from './applicationConfirmation';
-import { buildApplicationThanks } from './applicationThanks';
+import { buildApplicationConfirmation } from './applicationConfirmationTemplate';
 import { isPastApplicationDeadline, toPublicJob } from './job.public';
 import { generateJobDraft } from './jobDraft.service';
 import { standardizeJobContent } from './jobStandardize.service';
@@ -288,8 +289,10 @@ export const applyToJob = catchAsync(async (req: Request, res: Response) => {
   }
 
   // Thank-you email when it is switched on in Settings (fire-and-forget).
-  // Fixed and short on purpose: it names only the job and our own sender name,
-  // never the client, who stays confidential until a candidate is hired.
+  // Uses the template picked in Settings; when none is picked or it can't be
+  // used, the built-in short message. Either way the client is never named:
+  // it stays confidential until a candidate is hired
+  // (see applicationConfirmationTemplate.ts).
   settingsService
     .getSettings()
     .then(async settings => {
@@ -298,8 +301,15 @@ export const applyToJob = catchAsync(async (req: Request, res: Response) => {
       const candidate = await candidateService.getCandidateById(candidateId);
       if (!candidate.email) return;
 
-      const message = buildApplicationThanks({
-        firstName: candidate.firstName,
+      const { templateId, ...message } = await buildApplicationConfirmation({
+        templateId: settings.applicationConfirmation.templateId,
+        loadTemplate: emailTemplateService.findTemplateById,
+        candidate: {
+          firstName: candidate.firstName,
+          lastName: candidate.lastName,
+          email: candidate.email,
+          phone: candidate.phone,
+        },
         jobTitle: job.title,
         senderName: settings.email.fromName || 'Arista ATS',
       });
@@ -314,6 +324,7 @@ export const applyToJob = catchAsync(async (req: Request, res: Response) => {
             emailService.sendEmail({
               to: [email],
               ...message,
+              ...(templateId ? { templateId } : {}),
               context: {
                 type: 'application_confirmation',
                 candidateId,

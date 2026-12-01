@@ -29,7 +29,6 @@ const input = (
     if (found instanceof Error) throw found;
     return found && String(found._id) === id ? found : null;
   },
-  candidate: { firstName: 'Ana', lastName: 'Diaz', email: 'ana@example.com' },
   jobTitle: 'Nurse',
   senderName: 'Arista ATS',
   ...over,
@@ -42,8 +41,8 @@ test('uses the template picked in Settings', async () => {
   const m = await buildApplicationConfirmation(input(ID, tpl()));
   assert.equal(m.templateId, ID);
   assert.equal(m.subject, 'We received your application for Nurse');
-  assert.match(m.bodyHtml, /Dear Ana Diaz,/);
-  assert.match(m.bodyText, /^Dear Ana Diaz, Nurse/);
+  assert.match(m.bodyHtml, /<p>Dear,<\/p>/);
+  assert.match(m.bodyText, /^Dear, Nurse at/);
 });
 
 test('works when the id is an ObjectId-like object', async () => {
@@ -99,18 +98,37 @@ test('malformed id or lookup error: built-in message, no throw', async () => {
   );
 });
 
-test('candidate-typed values are escaped in the HTML body', async () => {
+test('candidate name, email and phone never appear', async () => {
   const m = await buildApplicationConfirmation(
-    input(ID, tpl(), {
-      candidate: {
-        firstName: '<img src=x onerror=alert(1)>',
-        lastName: '&"',
-        email: 'a@b.co',
-      },
+    input(
+      ID,
+      tpl({
+        subject: '{{candidateName}}, thanks for {{jobTitle}}',
+        bodyHtml:
+          '<p>Hi {{candidateName}}, {{candidateEmail}} {{candidatePhone}}</p>',
+        bodyText: 'Hi {{candidateName}}, {{candidateEmail}}',
+      })
+    )
+  );
+  assert.equal(m.subject, 'thanks for Nurse');
+  assert.equal(m.bodyHtml, '<p>Hi,</p>');
+  assert.equal(m.bodyText, 'Hi,');
+});
+
+test('built-in message has no candidate name', async () => {
+  const m = await buildApplicationConfirmation(input(null, null));
+  assert.match(m.bodyText, /^Hello,\n\nThank you for applying for the Nurse position/);
+});
+
+test('values are escaped in the HTML body', async () => {
+  const m = await buildApplicationConfirmation(
+    input(ID, tpl({ bodyHtml: '<p>{{jobTitle}} / {{senderName}}</p>' }), {
+      jobTitle: '<img src=x onerror=alert(1)>',
+      senderName: '&"',
     })
   );
   assert.doesNotMatch(m.bodyHtml, /<img/);
-  assert.match(m.bodyHtml, /&lt;img src=x onerror=alert\(1\)&gt; &amp;&quot;/);
+  assert.match(m.bodyHtml, /&lt;img src=x onerror=alert\(1\)&gt; \/ &amp;&quot;/);
 });
 
 test('placeholders we do not fill are removed, not sent as {{...}}', async () => {
@@ -118,22 +136,22 @@ test('placeholders we do not fill are removed, not sent as {{...}}', async () =>
     input(
       ID,
       tpl({
-        subject: 'Hi {{candidateName}} {{interviewDate}}',
+        subject: 'Hi {{interviewDate}}there',
         bodyHtml: '<p>{{meetingLink}}{{ jobTitle }}</p>',
         bodyText: '{{unknownThing}}{{jobTitle}}',
       })
     )
   );
-  assert.equal(m.subject, 'Hi Ana Diaz');
+  assert.equal(m.subject, 'Hi there');
   assert.equal(m.bodyHtml, '<p>Nurse</p>');
   assert.equal(m.bodyText, 'Nurse');
 });
 
 test('template without a text body: text is made from the HTML', async () => {
   const m = await buildApplicationConfirmation(
-    input(ID, tpl({ bodyText: '', bodyHtml: '<p>Hi {{candidateName}}</p><p>Bye &amp; thanks</p>' }))
+    input(ID, tpl({ bodyText: '', bodyHtml: '<p>Hi {{candidateName}}</p><p>{{jobTitle}} &amp; thanks</p>' }))
   );
-  assert.equal(m.bodyText, 'Hi Ana Diaz\n\nBye & thanks');
+  assert.equal(m.bodyText, 'Hi\n\nNurse & thanks');
 });
 
 test('subject cannot carry line breaks', async () => {

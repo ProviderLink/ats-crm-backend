@@ -24,6 +24,7 @@
     "dedupe:activity-logs": "ts-node --transpile-only src/scripts/dedupe-activity-logs.ts",
     "cleanup:activity-indexes": "ts-node --transpile-only src/scripts/cleanup-activity-indexes.ts",
     "migrate:private-resumes": "ts-node --transpile-only src/scripts/migrate-private-resumes.ts",
+    "migrate:private-email-attachments": "ts-node --transpile-only src/scripts/migrate-private-email-attachments.ts",
     "undo:token-version": "ts-node --transpile-only src/scripts/remove-token-version.ts",
     "test": "node --test --require ts-node/register/transpile-only 'src/**/*.test.ts'"
   },

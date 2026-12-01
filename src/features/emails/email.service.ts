@@ -9,9 +9,54 @@ import {
   sendEmail as sendEmailUtil,
   substituteVariables,
 } from '../../shared/utils/email';
+import { parseStoredFileUrl } from '../../shared/utils/candidateFiles';
+import {
+  isStoredEmailAttachment,
+  parseEmailAttachmentApiUrl,
+} from '../../shared/utils/emailAttachmentFiles';
 import { broadcastEmail } from './email.realtime';
 import Email from './email.model';
-import type { IEmail, SendEmailInput } from './email.types';
+import type { IEmail, IEmailAttachment, SendEmailInput } from './email.types';
+
+/**
+ * Turn the attachments a user sends into what is stored and sent:
+ * - our attachment API URL (a forwarded email's file) becomes the stored file
+ *   of that email;
+ * - a file in our storage is accepted only from the email-attachment folder,
+ *   so the send form cannot be used to mail out other stored files such as
+ *   resumes by guessing their address;
+ * - any other https link is kept as it is (Resend fetches it), as before.
+ */
+export async function resolveAttachments(
+  attachments: IEmailAttachment[] | undefined
+): Promise<IEmailAttachment[]> {
+  const out: IEmailAttachment[] = [];
+  for (const a of attachments ?? []) {
+    const ref = parseEmailAttachmentApiUrl(a.url);
+    if (ref) {
+      const source = await Email.findById(ref.emailId).select('attachments');
+      const stored = source?.attachments?.[ref.index];
+      if (!stored?.url) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          `Attachment ${a.filename} was not found`
+        );
+      }
+      out.push({ ...a, url: stored.url });
+      continue;
+    }
+    if (parseStoredFileUrl(a.url) && !isStoredEmailAttachment(a.url)) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        `Attachment ${a.filename} is not an email attachment`
+      );
+    }
+    out.push(a);
+  }
+  return out;
+}
 
 const loadGetAllEmails = async (filters: {
   candidateId?: string;
@@ -78,6 +123,7 @@ export const sendEmail = async (input: SendEmailInput): Promise<IEmail> => {
   }
 
   const threadId = input.threadId ?? new mongoose.Types.ObjectId().toString();
+  const attachments = await resolveAttachments(input.attachments);
 
   const email = await Email.create({
     direction: 'outbound',
@@ -94,7 +140,7 @@ export const sendEmail = async (input: SendEmailInput): Promise<IEmail> => {
     templateId: input.templateId ?? null,
     context: input.context ?? {},
     sentBy: input.sentBy ?? null,
-    attachments: input.attachments ?? [],
+    attachments,
   });
 
   try {
@@ -105,7 +151,7 @@ export const sendEmail = async (input: SendEmailInput): Promise<IEmail> => {
       subject,
       html: bodyHtml,
       text: input.bodyText,
-      attachments: input.attachments,
+      attachments,
     });
     email.status = 'sent';
     email.resendId = result.id;

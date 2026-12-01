@@ -6,10 +6,12 @@ import {
   requirePermission,
 } from '../../shared/middleware/authorize';
 import { uploadEmailAttachment } from '../../shared/middleware/upload';
+import { parseEmailAttachmentApiUrl } from '../../shared/utils/emailAttachmentFiles';
 import { validate } from '../../shared/validators/common.validator';
 import {
   deleteEmail,
   getAllEmails,
+  getEmailAttachment,
   getEmailById,
   getEmailThread,
   markAsRead,
@@ -42,7 +44,16 @@ const sendEmailSchema = z.object({
     .array(
       z.object({
         filename: z.string().min(1).max(255),
-        url: z.string().url().startsWith('https://'),
+        // An https link, or our own attachment route (when forwarding).
+        url: z
+          .string()
+          .url()
+          .refine(
+            u =>
+              u.startsWith('https://') ||
+              parseEmailAttachmentApiUrl(u) !== null,
+            { message: 'Attachment URL must use https' }
+          ),
         contentType: z.string().max(255),
         size: z.number().nonnegative(),
       })
@@ -79,6 +90,20 @@ router.get(
 );
 
 router.get('/:id', requirePermission('emails', 'read'), getEmailById);
+
+// One attachment of an email, for signed-in users who can read emails.
+router.get(
+  '/:id/attachments/:index',
+  requirePermission('emails', 'read'),
+  validate(
+    z.object({
+      id: z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id'),
+      index: z.string().regex(/^\d{1,2}$/, 'Invalid index'),
+    }),
+    'params'
+  ),
+  getEmailAttachment
+);
 
 router.patch('/:id/read', requirePermission('emails', 'read'), markAsRead);
 

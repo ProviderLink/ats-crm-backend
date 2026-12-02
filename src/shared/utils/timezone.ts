@@ -260,3 +260,67 @@ export function addDaysToDateKey(dateKey: string, days: number): string {
     shifted.getUTCMonth() + 1
   ).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(2, '0')}`;
 }
+
+/** One `timeZoneName` part of `date` in `timeZone`, or '' if unavailable. */
+function getZoneNamePart(
+  date: Date,
+  timeZone: string,
+  style: Intl.DateTimeFormatOptions['timeZoneName']
+): string {
+  try {
+    return (
+      new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: style })
+        .formatToParts(date)
+        .find(p => p.type === 'timeZoneName')?.value ?? ''
+    );
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Human-readable time zone label for `date`, DST-aware, e.g.
+ *   America/Chicago (winter) -> "CST (Central Standard Time, UTC-6)"
+ *   America/Chicago (summer) -> "CDT (Central Daylight Time, UTC-5)"
+ *   Asia/Manila              -> "(Philippine Standard Time, UTC+8)"
+ * The abbreviation is dropped when ICU has none (it would just repeat the
+ * offset, e.g. "GMT+8"). The UTC offset keeps the label unambiguous for
+ * readers abroad ("CST" also means China Standard Time).
+ */
+export function formatTimeZoneLabel(date: Date, timeZone: string): string {
+  const tz = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIMEZONE;
+  const abbr = getZoneNamePart(date, tz, 'short');
+  const longName = getZoneNamePart(date, tz, 'long');
+  const rawOffset = getZoneNamePart(date, tz, 'shortOffset'); // "GMT-6", "GMT"
+  const offset = rawOffset.replace(/^GMT/, 'UTC');
+  const utcOffset = offset === 'UTC' ? 'UTC+0' : offset;
+
+  const details = [longName, utcOffset].filter(Boolean).join(', ');
+  const showAbbr = abbr && !/^(GMT|UTC)/.test(abbr);
+  if (!details) return showAbbr ? abbr : tz;
+  return showAbbr ? `${abbr} (${details})` : `(${details})`;
+}
+
+/**
+ * Full date + time with an explicit, DST-correct time zone, for emails, e.g.
+ * "Wednesday, December 2, 2026 at 10:00 AM CST (Central Standard Time, UTC-6)".
+ * Invalid time zones fall back to the default instead of throwing.
+ */
+export function formatDateTimeWithZone(
+  date: Date | string,
+  timeZone: string
+): string {
+  const d = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(d.getTime())) return '—';
+  const tz = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIMEZONE;
+  const main = d.toLocaleString('en-US', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: tz,
+  });
+  return `${main} ${formatTimeZoneLabel(d, tz)}`;
+}

@@ -26,6 +26,7 @@
     "migrate:private-resumes": "ts-node --transpile-only src/scripts/migrate-private-resumes.ts",
     "migrate:private-email-attachments": "ts-node --transpile-only src/scripts/migrate-private-email-attachments.ts",
     "undo:token-version": "ts-node --transpile-only src/scripts/remove-token-version.ts",
+    "undo:webhook-event-log": "ts-node --transpile-only src/scripts/remove-webhook-event-log.ts",
     "test": "node --test --require ts-node/register/transpile-only 'src/**/*.test.ts'"
   },
   "dependencies": {

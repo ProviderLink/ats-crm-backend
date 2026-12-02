@@ -8,6 +8,7 @@ import Candidate from '../candidates/candidate.model';
 import Email, { type IEmailDocument } from '../emails/email.model';
 import { broadcastEmail } from '../emails/email.realtime';
 import ExternalMeeting from '../external-meetings/externalMeeting.model';
+import { shouldRetryAttachments } from './inboundAttachmentRetry';
 import type { ProcessedAttachment, ResendWebhookEvent } from './webhook.types';
 
 const resend = new Resend(env.RESEND_API_KEY);
@@ -40,6 +41,16 @@ async function withResendTimeout<T>(what: string, call: Promise<T>): Promise<T> 
     return await Promise.race([call, timeout]);
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** Thrown to make Resend retry an inbound email whose attachments failed. */
+export class InboundAttachmentsUnavailableError extends Error {
+  constructor(emailId: string, reason: string) {
+    super(
+      `Could not list attachments of inbound email ${emailId} (${reason}); will retry`
+    );
+    this.name = 'InboundAttachmentsUnavailableError';
   }
 }
 
@@ -246,7 +257,10 @@ export async function keepAttachments(email: IEmailDocument): Promise<void> {
  * Fetches full email content from Resend API, matches to candidate,
  * and stores both the email and creates a thread.
  */
-export async function handleEmailReceived(data: { email_id: string }) {
+export async function handleEmailReceived(
+  data: { email_id: string; created_at?: string },
+  eventCreatedAt?: string
+) {
   const emailId = data.email_id;
 
   if (!emailId) {
@@ -325,18 +339,36 @@ export async function handleEmailReceived(data: { email_id: string }) {
       `Fetching ${attachmentMetadata.length} attachment(s) from Resend API`
     );
 
-    // A slow or failed attachment list keeps the earlier behaviour: the reply
-    // is still stored, just without attachments.
     const { data: attachmentsList, error: attachmentsError } =
       await withResendTimeout(
         'list inbound attachments',
         resend.emails.receiving.attachments.list({ emailId })
       ).catch((error: Error) => ({ data: null, error }));
 
-    if (attachmentsError) {
+    // The email says it has attachments but the list failed, hung or came back
+    // empty. Nothing is stored yet, so failing the webhook is safe: the server
+    // answers 500, the replay guard forgets the event, and Resend's retry
+    // fetches the reply and its attachments again. Once the event is too old
+    // to wait for more retries, store the reply without them instead (the
+    // earlier behaviour), so the reply itself is never lost.
+    const listMissing =
+      !!attachmentsError ||
+      !Array.isArray(attachmentsList?.data) ||
+      attachmentsList.data.length === 0;
+    if (listMissing) {
+      const reason = attachmentsError
+        ? (attachmentsError as { message?: string }).message || 'Resend error'
+        : 'empty attachment list';
+      if (shouldRetryAttachments(eventCreatedAt ?? data.created_at)) {
+        logger.error('Failed to fetch attachments from Resend API; retrying', {
+          emailId,
+          reason,
+        });
+        throw new InboundAttachmentsUnavailableError(emailId, reason);
+      }
       logger.error(
-        'Failed to fetch attachments from Resend API:',
-        attachmentsError
+        'Failed to fetch attachments from Resend API; storing the reply WITHOUT them',
+        { emailId, reason, expected: attachmentMetadata.length }
       );
     } else if (attachmentsList?.data) {
       processedAttachments = attachmentsList.data.map((att: any) => ({
@@ -352,6 +384,13 @@ export async function handleEmailReceived(data: { email_id: string }) {
       logger.info(
         `Fetched ${processedAttachments.length} attachment(s) with download URLs`
       );
+      if (processedAttachments.length < attachmentMetadata.length) {
+        logger.warn('Resend listed fewer attachments than the email has', {
+          emailId,
+          listed: processedAttachments.length,
+          expected: attachmentMetadata.length,
+        });
+      }
     }
   }
 
@@ -511,7 +550,7 @@ export async function processWebhookEvent(event: ResendWebhookEvent) {
       await handleEmailClicked(event.data);
       break;
     case 'email.received':
-      await handleEmailReceived(event.data);
+      await handleEmailReceived(event.data, event.created_at);
       break;
     default:
       logger.warn(`Unhandled webhook event type: ${event.type}`);

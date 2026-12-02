@@ -5,6 +5,8 @@ import catchAsync from '../../shared/utils/catchAsync';
 import logger from '../../shared/utils/logger';
 import { sendSuccess } from '../../shared/utils/response';
 import * as webhookService from './webhook.service';
+import { mongoEventIdStore } from './processedWebhookEvent.store';
+import { handleEventOnce } from './webhookReplayGuard';
 
 if (!env.RESEND_WEBHOOK_SECRET) {
   logger.error(
@@ -40,9 +42,41 @@ export const handleResendWebhook = catchAsync(
       throw new AppError(400, 'INVALID_PAYLOAD', 'Invalid webhook payload');
     }
 
-    await webhookService.processWebhookEvent(event);
+    // The signature covers svix-id, so a replayed request always carries the
+    // same id as the original. Handle each id only once.
+    const eventId = req.headers['svix-id'];
+    if (typeof eventId !== 'string' || !eventId) {
+      throw new AppError(400, 'INVALID_PAYLOAD', 'Missing webhook event id');
+    }
+
+    const outcome = await handleEventOnce(
+      eventId,
+      event.type,
+      () => webhookService.processWebhookEvent(event),
+      mongoEventIdStore
+    );
+
+    if (outcome === 'in-progress') {
+      // Another copy is being handled right now. Not a 2xx, so Resend retries
+      // later; by then it is done (ignored) or stuck (taken over).
+      throw new AppError(
+        409,
+        'EVENT_IN_PROGRESS',
+        'Webhook event is already being processed'
+      );
+    }
+
+    if (outcome === 'duplicate') {
+      logger.info(`Ignoring repeated webhook event ${eventId} (${event.type})`);
+      // 200 so Resend stops retrying it.
+      sendSuccess(
+        res,
+        { received: true, duplicate: true },
+        'Webhook already processed'
+      );
+      return;
+    }
 
     sendSuccess(res, { received: true }, 'Webhook processed');
   }
 );
-

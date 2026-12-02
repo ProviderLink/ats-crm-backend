@@ -14,6 +14,36 @@ const resend = new Resend(env.RESEND_API_KEY);
 const MAX_KEPT_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
 /**
+ * Longest wait for one Resend API call while handling an inbound email. Well
+ * under the replay guard's 4-minute takeover, so a hung call can never let a
+ * retry take the event over and store the reply a second time.
+ */
+export const RESEND_FETCH_TIMEOUT_MS = 30 * 1000;
+
+/** Thrown when a Resend API call takes longer than `RESEND_FETCH_TIMEOUT_MS`. */
+class ResendTimeoutError extends Error {
+  constructor(what: string) {
+    super(`Resend API timed out after ${RESEND_FETCH_TIMEOUT_MS} ms: ${what}`);
+    this.name = 'ResendTimeoutError';
+  }
+}
+
+async function withResendTimeout<T>(what: string, call: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new ResendTimeoutError(what)),
+      RESEND_FETCH_TIMEOUT_MS
+    );
+  });
+  try {
+    return await Promise.race([call, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Verify Resend webhook signature using the official Svix library.
  * Resend uses Svix under the hood for webhook signing.
  *
@@ -237,12 +267,19 @@ export async function handleEmailReceived(data: { email_id: string }) {
 
   // Fetch the full email content from Resend API.
   // The webhook only contains metadata, not the actual email body.
-  const { data: emailData, error: resendError } =
-    await resend.emails.receiving.get(emailId);
+  const { data: emailData, error: resendError } = await withResendTimeout(
+    'get inbound email',
+    resend.emails.receiving.get(emailId)
+  );
 
   if (resendError || !emailData) {
+    // Fail the webhook instead of returning normally. The server then answers
+    // 500, the replay guard forgets the event, and Resend's retry fetches the
+    // reply again. Returning here would mark the event done and lose the reply.
     logger.error('Failed to fetch email from Resend API:', resendError);
-    return;
+    throw new Error(
+      `Could not fetch inbound email ${emailId} from Resend; will retry`
+    );
   }
 
   const fromEmail = emailData.from;
@@ -288,8 +325,13 @@ export async function handleEmailReceived(data: { email_id: string }) {
       `Fetching ${attachmentMetadata.length} attachment(s) from Resend API`
     );
 
+    // A slow or failed attachment list keeps the earlier behaviour: the reply
+    // is still stored, just without attachments.
     const { data: attachmentsList, error: attachmentsError } =
-      await resend.emails.receiving.attachments.list({ emailId });
+      await withResendTimeout(
+        'list inbound attachments',
+        resend.emails.receiving.attachments.list({ emailId })
+      ).catch((error: Error) => ({ data: null, error }));
 
     if (attachmentsError) {
       logger.error(
@@ -389,6 +431,13 @@ export async function handleEmailReceived(data: { email_id: string }) {
       personEmail: senderAddress,
     });
     if (isExternalContact) context = { type: 'external_meeting' };
+  }
+
+  // Check again just before storing: a copy of this event handled while this
+  // one waited on Resend may have stored the reply already.
+  if (await Email.exists({ direction: 'inbound', resendId: emailId })) {
+    logger.info(`Inbound email ${emailId} already stored, skipping`);
+    return;
   }
 
   const inbound = await Email.create({

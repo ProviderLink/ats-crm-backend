@@ -11,7 +11,9 @@ Each row is one Resend webhook event that the server has already handled:
 | ------------ | -------------------------------- | ----------------------------------------- |
 | `_id`        | `msg_2bTq...` (the `svix-id`)    | Resend's id for that event. Unique.       |
 | `type`       | `email.opened`                   | The kind of event.                        |
-| `receivedAt` | `2026-12-02T02:10:00Z`           | When it arrived.                          |
+| `status`     | `done`                           | `processing` while being handled, `done` after. |
+| `claimedAt`  | `2026-12-02T02:10:00Z`           | When handling (last) started.             |
+| `receivedAt` | `2026-12-02T02:10:00Z`           | When it first arrived.                    |
 
 No email addresses, names or email content are stored.
 
@@ -34,15 +36,26 @@ A signed Resend webhook is accepted for 5 minutes. Before this change, anyone
 who captured one (for example an "email opened" event) could send it again and
 again in that window and each copy added 1 to the opened or clicked count.
 Resend's own retries of an event we already handled could also double count.
-Now each event id is handled once; repeats get a 200 answer marked
-`duplicate: true` and change nothing. If handling an event fails, its id is
-forgotten again, so Resend's retry is not lost.
+Now each event id is handled once; repeats of a finished event get a 200
+answer marked `duplicate: true` and change nothing.
+
+No event is lost along the way:
+
+- If handling fails with an error, the row is removed, so Resend's retry is
+  handled normally.
+- If the server stops part way (daily Heroku restart, deploy, crash), the row
+  stays `processing`. A copy that arrives while a row is `processing` gets a
+  409 answer, which Resend treats as "try again later". Once a row has been
+  `processing` for more than 2 minutes it counts as stuck, and the next retry
+  (Resend's 5-minute retry) takes it over and handles the event.
 
 ## How to check it after deploy (read only)
 
 In MongoDB Atlas > Browse Collections, open `processedwebhookevents`:
 
-- New rows should appear as emails are sent, delivered, opened and clicked.
+- New rows should appear as emails are sent, delivered, opened and clicked,
+  almost all with `status: done`. A row stuck at `processing` for more than a
+  few minutes means Resend has not retried it yet (check Resend's webhook log).
 - Indexes tab should show `receivedAt_1` with "TTL 604800 seconds".
 - Rows older than 7 days should not be there (MongoDB's cleanup runs about
   once a minute, so a row can linger a little past 7 days).

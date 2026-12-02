@@ -5,6 +5,7 @@ import catchAsync from '../../shared/utils/catchAsync';
 import logger from '../../shared/utils/logger';
 import { sendSuccess } from '../../shared/utils/response';
 import * as webhookService from './webhook.service';
+import { mongoEventIdStore } from './processedWebhookEvent.store';
 import { handleEventOnce } from './webhookReplayGuard';
 
 if (!env.RESEND_WEBHOOK_SECRET) {
@@ -48,9 +49,22 @@ export const handleResendWebhook = catchAsync(
       throw new AppError(400, 'INVALID_PAYLOAD', 'Missing webhook event id');
     }
 
-    const outcome = await handleEventOnce(eventId, event.type, () =>
-      webhookService.processWebhookEvent(event)
+    const outcome = await handleEventOnce(
+      eventId,
+      event.type,
+      () => webhookService.processWebhookEvent(event),
+      mongoEventIdStore
     );
+
+    if (outcome === 'in-progress') {
+      // Another copy is being handled right now. Not a 2xx, so Resend retries
+      // later; by then it is done (ignored) or stuck (taken over).
+      throw new AppError(
+        409,
+        'EVENT_IN_PROGRESS',
+        'Webhook event is already being processed'
+      );
+    }
 
     if (outcome === 'duplicate') {
       logger.info(`Ignoring repeated webhook event ${eventId} (${event.type})`);

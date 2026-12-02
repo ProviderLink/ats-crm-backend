@@ -1,5 +1,6 @@
 import { env } from '../../config/env';
 import { getCompanyTimezone } from '../../shared/utils/companyTimezone';
+import { formatDateTimeWithZone } from '../../shared/utils/timezone';
 import { sendEmail } from '../../shared/utils/email';
 import logger from '../../shared/utils/logger';
 import Candidate from '../candidates/candidate.model';
@@ -23,21 +24,14 @@ const refreshTimezoneFallback = async (): Promise<void> => {
 };
 
 /**
- * Format a date for display in email.
+ * Format a date for display in email, with an explicit, DST-correct time
+ * zone, e.g. "Wednesday, December 2, 2026 at 10:00 AM CST (Central Standard
+ * Time, UTC-6)".
  */
-export const formatDateTime = (date: Date | string, timezone?: string): string => {
-  const d = new Date(date);
-  return d.toLocaleDateString('en-US', {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: timezone || fallbackTimezone,
-    timeZoneName: 'short',
-  });
-};
+export const formatDateTime = (
+  date: Date | string,
+  timezone?: string
+): string => formatDateTimeWithZone(date, timezone || fallbackTimezone);
 
 /**
  * Format interview type for display.

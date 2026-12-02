@@ -9,6 +9,13 @@ const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return;
   }
 
+  // A request body that is not valid JSON (thrown by express.json before any
+  // route runs) is the sender's mistake, not a server failure.
+  if (err.type === 'entity.parse.failed') {
+    sendError(res, 'INVALID_JSON', 'Request body is not valid JSON', 400);
+    return;
+  }
+
   if (err.name === 'ValidationError') {
     sendError(res, 'VALIDATION_ERROR', 'Validation failed', 400, err.errors);
     return;

@@ -132,27 +132,40 @@ export async function handleEmailBounced(data: { email_id: string }) {
 }
 
 /**
+ * Add one to an email's open or click count and stamp the time, as a single
+ * atomic update. Reading the count and saving it back (the old way) lost
+ * counts when several opens arrived at the same moment, because each request
+ * read the same old value. `$ifNull` keeps older emails whose count is missing
+ * or null working: they start from 0, as before.
+ */
+async function countEmailEvent(
+  resendId: string | undefined,
+  countField: 'openCount' | 'clickCount',
+  timeField: 'openedAt' | 'clickedAt'
+) {
+  if (!resendId) return; // an empty filter would match some other email
+  await Email.updateOne({ resendId }, [
+    {
+      $set: {
+        [timeField]: new Date(),
+        [countField]: { $add: [{ $ifNull: ['$' + countField, 0] }, 1] },
+      },
+    },
+  ]);
+}
+
+/**
  * Process an "email.opened" event.
  */
 export async function handleEmailOpened(data: { email_id: string }) {
-  const email = await findEmailByResendId(data.email_id);
-  if (email) {
-    email.openedAt = new Date();
-    email.openCount = (email.openCount || 0) + 1;
-    await email.save();
-  }
+  await countEmailEvent(data?.email_id, 'openCount', 'openedAt');
 }
 
 /**
  * Process an "email.clicked" event.
  */
 export async function handleEmailClicked(data: { email_id: string }) {
-  const email = await findEmailByResendId(data.email_id);
-  if (email) {
-    email.clickedAt = new Date();
-    email.clickCount = (email.clickCount || 0) + 1;
-    await email.save();
-  }
+  await countEmailEvent(data?.email_id, 'clickCount', 'clickedAt');
 }
 
 /** "Jane Doe <jane@x.com>" -> "jane@x.com" */

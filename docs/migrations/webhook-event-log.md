@@ -13,9 +13,12 @@ Each row is one Resend webhook event that the server has already handled:
 | `type`       | `email.opened`                   | The kind of event.                        |
 | `status`     | `done`                           | `processing` while being handled, `done` after. |
 | `claimedAt`  | `2026-12-02T02:10:00Z`           | When handling (last) started.             |
+| `claimToken` | `3f1c9a2e-...` (random)          | Names the request handling it right now.  |
 | `receivedAt` | `2026-12-02T02:10:00Z`           | When it first arrived.                    |
 
-No email addresses, names or email content are stored.
+No email addresses, names or email content are stored. `claimToken` is a
+random value with no meaning outside this collection. Rows written before it
+was added simply do not have it; the code handles both.
 
 ## Indexes
 
@@ -46,15 +49,26 @@ No event is lost along the way:
 - If the server stops part way (daily Heroku restart, deploy, crash), the row
   stays `processing`. A copy that arrives while a row is `processing` gets a
   409 answer, which Resend treats as "try again later". Once a row has been
-  `processing` for more than 2 minutes it counts as stuck, and the next retry
+  `processing` for more than 4 minutes it counts as stuck, and the next retry
   (Resend's 5-minute retry) takes it over and handles the event.
+
+A few rare failure cases are guarded too:
+
+- "Stuck" means more than **4 minutes**: real events are handled in well
+  under a second, so a slow one is not taken over by mistake, and 4 minutes is
+  still before Resend's 5-minute retry.
+- Each claim or takeover writes a new random `claimToken`. A request can only
+  mark the row `done`, or delete it after an error, while the row still holds
+  its own token. So a very slow request that was taken over cannot undo the
+  work of the request that took over.
+- If writing `done` fails, it is tried again twice (after 0.1 s and 0.5 s).
 
 ## How to check it after deploy (read only)
 
 In MongoDB Atlas > Browse Collections, open `processedwebhookevents`:
 
 - New rows should appear as emails are sent, delivered, opened and clicked,
-  almost all with `status: done`. A row stuck at `processing` for more than a
+  almost all with `status: done` and a `claimToken`. A row stuck at `processing` for more than a
   few minutes means Resend has not retried it yet (check Resend's webhook log).
 - Indexes tab should show `receivedAt_1` with "TTL 604800 seconds".
 - Rows older than 7 days should not be there (MongoDB's cleanup runs about
@@ -62,12 +76,25 @@ In MongoDB Atlas > Browse Collections, open `processedwebhookevents`:
 
 ## Undo
 
+**Undoing only the `claimToken` / 4-minute change** (the follow-up PR, not the
+whole event log): revert that PR and let Heroku redeploy. Nothing else is
+needed. The earlier code ignores `claimToken` on rows that have it (tested: a
+`done` row is still a duplicate, an in-flight row still answers 409, a stuck row
+is still taken over once), and those rows empty themselves within 7 days.
+
+**Undoing the whole event log:**
+
 1. Revert the code (revert the PR and let Heroku redeploy). The old code never
    reads this collection, so leaving it in place is harmless; it empties
    itself within 7 days.
-2. Optional, only **after** the revert is live, to remove the collection now:
+2. Optional, only **after** the revert is live, to remove the collection now.
+   Run this **from a local checkout of the backend** (it needs `ts-node`, a
+   development-only tool that Heroku removes from the running app, so
+   `heroku run` will not work), with `MONGODB_URI` set to the database you mean
+   to clean. For prod, only with Tauhid's explicit approval:
 
    ```
+   pnpm install
    pnpm undo:webhook-event-log                               # dry run, shows row count
    pnpm undo:webhook-event-log --apply --confirm-db=<dbname> # drops the collection
    ```

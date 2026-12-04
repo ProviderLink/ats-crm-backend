@@ -28,6 +28,7 @@ import {
   publicUploadAndParse,
   recheckCandidateAi,
   recheckCandidatesAi,
+  markHiredIneligible,
   rejectCandidate,
   restoreCandidate,
   updateCandidate,
@@ -350,6 +351,18 @@ router.patch(
   requireRoles('admin'),
   validate(eligibilitySchema, 'body'),
   updateEligibility
+);
+
+const markHiredIneligibleSchema = z.object({
+  rejectionReasonId: z.string().regex(/^[a-f\d]{24}$/i),
+  internalNotes: z.string().max(2000).optional(),
+});
+
+router.patch(
+  '/:id/mark-hired-ineligible',
+  requireRoles('admin'),
+  validate(markHiredIneligibleSchema, 'body'),
+  markHiredIneligible
 );
 
 router.patch(

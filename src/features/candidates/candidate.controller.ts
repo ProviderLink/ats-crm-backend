@@ -797,6 +797,18 @@ export const updateEligibility = catchAsync(
   }
 );
 
+export const markHiredIneligible = catchAsync(
+  async (req: Request, res: Response) => {
+    const { rejectionReasonId, internalNotes } = req.body;
+    const candidate = await applicationService.markHiredIneligible(
+      req.params.id,
+      { rejectionReasonId, internalNotes },
+      String(req.user!._id)
+    );
+    sendSuccess(res, candidate, 'Candidate marked permanently ineligible');
+  }
+);
+
 export const restoreCandidate = catchAsync(
   async (req: Request, res: Response) => {
     const { id } = req.params;

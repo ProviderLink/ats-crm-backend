@@ -11,6 +11,7 @@ import { emitToAts } from '../../sockets';
 import { createLog } from '../activity-logs/activityLog.service';
 import Candidate from '../candidates/candidate.model';
 import * as candidateService from '../candidates/candidate.service';
+import type { ICandidate } from '../candidates/candidate.types';
 import DispositionReason from '../disposition-reasons/dispositionReason.model';
 import { cancelUpcomingInterviews } from '../interviews/interview.service';
 import Job from '../jobs/job.model';
@@ -68,10 +69,18 @@ const loadGetAllApplications = async (filters: {
 };
 
 /**
+ * Reason stored on an application closed by a move to the Talent Pool. The ATS
+ * job pages match on this exact text to leave those candidates out.
+ */
+const MOVED_TO_TALENT_POOL = 'Moved to Talent Pool';
+
+/**
  * Candidates shown under each job: every application except pending ones and
  * rejections into the permanently-ineligible destination. A rejection whose
  * candidate is gone or has since been made permanently ineligible is skipped
- * too, matching what the job cards counted from the full candidate list.
+ * too, matching what the job cards counted from the full candidate list. The
+ * same goes for a hired candidate later marked permanently ineligible.
+ * Candidates moved off the job into the Talent Pool have left it: not counted.
  */
 export const getCandidateCountsByJob = async (
   /** Only count these candidates (a restricted user's scope). */
@@ -84,19 +93,19 @@ export const getCandidateCountsByJob = async (
         ? { candidateId: { $in: candidateIds } }
         : {}),
     },
-    'jobId phase candidateId dispositionDestination'
+    'jobId phase candidateId dispositionDestination dispositionReasonId rejectionReason closedAt'
   ).lean();
 
-  const rejectedCandidateIds = [
+  const closedCandidateIds = [
     ...new Set(
-      apps.filter(a => a.phase === 'rejected').map(a => String(a.candidateId))
+      apps.filter(a => a.phase !== 'approved').map(a => String(a.candidateId))
     ),
   ];
   const visible = new Set(
     (
       await Candidate.find(
         {
-          _id: { $in: rejectedCandidateIds },
+          _id: { $in: closedCandidateIds },
           eligibilityStatus: { $ne: 'permanently_ineligible' },
         },
         '_id'
@@ -108,8 +117,14 @@ export const getCandidateCountsByJob = async (
   for (const a of apps) {
     if (a.phase === 'rejected') {
       if (a.dispositionDestination === 'permanently_ineligible') continue;
-      if (!visible.has(String(a.candidateId))) continue;
+      if (
+        a.rejectionReason === MOVED_TO_TALENT_POOL &&
+        !a.closedAt &&
+        !a.dispositionReasonId
+      )
+        continue;
     }
+    if (a.phase !== 'approved' && !visible.has(String(a.candidateId))) continue;
     const key = String(a.jobId);
     counts[key] = (counts[key] ?? 0) + 1;
   }
@@ -620,7 +635,7 @@ export const moveToTalentPool = async (
     rejectedBy: input.movedBy,
     isJobMove: true,
     movedToTalentPool: true,
-    reason: 'Moved to Talent Pool',
+    reason: MOVED_TO_TALENT_POOL,
   });
 
   const candidate = await Candidate.findById(application.candidateId);
@@ -640,6 +655,103 @@ export const moveToTalentPool = async (
   }
 
   return application;
+};
+
+/**
+ * Mark a hired VA who resigned or was let go as permanently ineligible.
+ *
+ * The hire record is kept as history. Any other job they are still being
+ * considered for is closed first, so a failure part way leaves them eligible
+ * and the action can simply be run again. Their CRM login is not touched.
+ */
+export const markHiredIneligible = async (
+  candidateId: string,
+  input: { rejectionReasonId: string; internalNotes?: string },
+  performedBy: string
+): Promise<ICandidate> => {
+  const candidate = await Candidate.findById(candidateId);
+  if (!candidate)
+    throw new AppError(404, 'CANDIDATE_NOT_FOUND', 'Candidate not found');
+  if (candidate.eligibilityStatus === 'permanently_ineligible')
+    throw new AppError(
+      400,
+      'CANDIDATE_ALREADY_INELIGIBLE',
+      'This candidate is already permanently ineligible'
+    );
+  if (candidate.status !== 'hired')
+    throw new AppError(
+      400,
+      'CANDIDATE_NOT_HIRED',
+      'Only a hired candidate can be marked ineligible here. Reject the candidate instead.'
+    );
+
+  const reason = await DispositionReason.findById(input.rejectionReasonId);
+  if (!reason)
+    throw new AppError(
+      404,
+      'DISPOSITION_REASON_NOT_FOUND',
+      'Disposition reason not found'
+    );
+  if (!reason.isActive)
+    throw new AppError(
+      400,
+      'DISPOSITION_REASON_INACTIVE',
+      'This disposition reason is no longer active'
+    );
+  const internalNotes = input.internalNotes?.trim() || null;
+  if (reason.requireInternalNotes && !internalNotes)
+    throw new AppError(
+      422,
+      'INTERNAL_NOTES_REQUIRED',
+      'Internal notes are required for this disposition reason'
+    );
+
+  const live = await Application.find({
+    candidateId,
+    phase: { $in: ['pending', 'approved'] },
+  }).select('_id');
+  for (const { _id } of live) {
+    // Label only, no reason id: that keeps this a plain close, and the
+    // candidate-level change below happens once.
+    await rejectApplication(String(_id), {
+      rejectedBy: performedBy,
+      reason: reason.label,
+    });
+  }
+
+  candidate.eligibilityStatus = 'permanently_ineligible';
+  candidate.permanentlyIneligibleAt = new Date();
+  candidate.permanentlyIneligibleBy = new mongoose.Types.ObjectId(performedBy);
+  candidate.permanentlyIneligibleReason = new mongoose.Types.ObjectId(
+    input.rejectionReasonId
+  );
+  // A banned candidate is never also in the talent pool.
+  candidate.inTalentPool = false;
+  candidate.talentPoolAddedAt = null;
+  candidate.talentPoolNotes = null;
+  await candidate.save();
+
+  createLog({
+    action: 'eligibility_changed',
+    resourceType: 'candidate',
+    resourceId: candidateId,
+    metadata: {
+      from: 'eligible',
+      to: 'permanently_ineligible',
+      reason: reason.label,
+      reasonId: input.rejectionReasonId,
+      internalNotes,
+      wasHired: true,
+    },
+    performedBy,
+  });
+
+  const result = {
+    ...candidate.toSafeObject(),
+    permanentlyIneligibleReasonLabel: reason.label,
+  };
+  emitToAts('candidates', 'candidate:updated', result);
+  return result;
 };
 
 export const moveStage = async (

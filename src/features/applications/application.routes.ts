@@ -26,6 +26,7 @@ import {
   getApplicationById,
   hireApplication,
   updateHireDate,
+  updateWorkSchedule,
   moveStage,
   moveToTalentPool,
   rejectApplication,
@@ -108,6 +109,32 @@ router.patch(
   requirePermission('candidates', 'write'),
   validate(hireDateSchema),
   updateHireDate
+);
+
+const workScheduleSchema = z
+  .object({
+    employmentType: z.enum(['full_time', 'part_time']).nullable().optional(),
+    // Checked in detail by normalizeOfficeHours.
+    officeHours: z
+      .object({
+        days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+        start: z.string(),
+        end: z.string(),
+        timeZone: z.string(),
+        note: z.string().max(200).nullable().optional(),
+      })
+      .nullable()
+      .optional(),
+  })
+  .refine(b => b.employmentType !== undefined || b.officeHours !== undefined, {
+    message: 'Nothing to update',
+  });
+
+router.patch(
+  '/:id/work-schedule',
+  requirePermission('candidates', 'write'),
+  validate(workScheduleSchema),
+  updateWorkSchedule
 );
 
 router.patch(

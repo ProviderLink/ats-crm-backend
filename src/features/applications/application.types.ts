@@ -1,3 +1,4 @@
+import type { EmploymentType, OfficeHours } from './workSchedule';
 export interface IApplicationCurrentStage {
   stageId: string;
   stageName: string;
@@ -47,6 +48,9 @@ export interface IApplication {
   notes: string | null;
   hiredAt: Date | null;
   hiredBy: string | null;
+  /** Hire records only. */
+  employmentType: EmploymentType | null;
+  officeHours: OfficeHours | null;
   appliedAt: Date;
   createdBy: string | null;
   updatedBy: string | null;

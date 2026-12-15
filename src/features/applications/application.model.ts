@@ -47,6 +47,18 @@ export interface IApplicationDocument
   toSafeObject(): IApplication;
 }
 
+// A hired VA's office hours for this client (see workSchedule.ts).
+const officeHoursSchema = new Schema(
+  {
+    days: [{ type: Number, min: 0, max: 6 }],
+    start: { type: String, required: true },
+    end: { type: String, required: true },
+    timeZone: { type: String, required: true },
+    note: { type: String, default: null },
+  },
+  { _id: false }
+);
+
 const currentStageSchema = new Schema(
   {
     stageId: { type: Schema.Types.ObjectId },
@@ -138,6 +150,13 @@ const applicationSchema = new Schema(
 
     hiredAt: { type: Date, default: null },
     hiredBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    // Hire records only: full- or part-time and office hours for this client.
+    employmentType: {
+      type: String,
+      enum: ['full_time', 'part_time', null],
+      default: null,
+    },
+    officeHours: { type: officeHoursSchema, default: null },
 
     appliedAt: { type: Date, default: Date.now },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },

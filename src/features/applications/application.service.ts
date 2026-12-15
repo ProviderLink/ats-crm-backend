@@ -16,6 +16,13 @@ import { cancelUpcomingInterviews } from '../interviews/interview.service';
 import Job from '../jobs/job.model';
 import Application from './application.model';
 import { formatHireDay, hireDayProblem, parseHireDay } from './hireDate';
+import {
+  describeEmploymentType,
+  describeOfficeHours,
+  normalizeOfficeHours,
+  type EmploymentType,
+  type OfficeHours,
+} from './workSchedule';
 import type {
   ApproveApplicationInput,
   CreateApplicationInput,
@@ -898,6 +905,85 @@ export const updateHireDate = async (
       changes: [
         `Hire date${job ? ` for "${job.title}"` : ''} changed from ${formatHireDay(before)} to ${formatHireDay(hiredAt)}`,
       ],
+    },
+    performedBy: updatedBy,
+  });
+
+  const result = application.toSafeObject();
+  emitToAts('applications', 'application:updated', result);
+  return result;
+};
+
+/**
+ * Sets a hire record's employment type and/or office hours. A field left out
+ * is kept; null clears it.
+ */
+export const updateWorkSchedule = async (
+  id: string,
+  input: {
+    employmentType?: EmploymentType | null;
+    officeHours?: unknown;
+  },
+  updatedBy: string
+): Promise<IApplication> => {
+  const application = await Application.findById(id);
+  if (!application) {
+    throw new AppError(404, 'APPLICATION_NOT_FOUND', 'Application not found');
+  }
+  if (application.phase !== 'hired') {
+    throw new AppError(
+      400,
+      'APPLICATION_INVALID_PHASE',
+      'Only a hire record has a work schedule'
+    );
+  }
+
+  const changes: string[] = [];
+
+  if (input.employmentType !== undefined) {
+    const before = (application.employmentType ?? null) as EmploymentType | null;
+    if (before !== input.employmentType) {
+      changes.push(
+        `Employment type changed from ${describeEmploymentType(before)} to ${describeEmploymentType(input.employmentType)}`
+      );
+      application.employmentType = input.employmentType;
+    }
+  }
+
+  if (input.officeHours !== undefined) {
+    let next: OfficeHours | null = null;
+    if (input.officeHours !== null) {
+      const r = normalizeOfficeHours(input.officeHours);
+      if ('error' in r) throw new AppError(400, 'VALIDATION_ERROR', r.error);
+      next = r.value;
+    }
+    const before = (application.officeHours ?? null) as OfficeHours | null;
+    const beforeText = describeOfficeHours(before);
+    const nextText = describeOfficeHours(next);
+    if (beforeText !== nextText || (before?.note ?? null) !== (next?.note ?? null)) {
+      changes.push(
+        beforeText === nextText
+          ? 'Office hours note updated'
+          : `Office hours changed from ${beforeText} to ${nextText}`
+      );
+      application.officeHours = next;
+    }
+  }
+
+  if (changes.length === 0) return application.toSafeObject();
+
+  application.updatedBy = new mongoose.Types.ObjectId(updatedBy);
+  await application.save();
+
+  const job = await Job.findById(application.jobId).select('title');
+  createLog({
+    action: 'updated',
+    resourceType: 'candidate',
+    resourceId: String(application.candidateId),
+    relatedType: 'application',
+    relatedId: id,
+    metadata: {
+      changes: job ? changes.map(c => `${c} (${job.title})`) : changes,
     },
     performedBy: updatedBy,
   });

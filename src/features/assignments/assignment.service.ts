@@ -3,6 +3,7 @@ import { env } from '../../config/env';
 import AppError from '../../shared/utils/AppError';
 import { emitToCrm } from '../../sockets';
 import { createLog } from '../activity-logs/activityLog.service';
+import Application from '../applications/application.model';
 import Candidate from '../candidates/candidate.model';
 import Client from '../clients/client.model';
 import {
@@ -137,6 +138,45 @@ const assertValidAccountManager = async (id: string): Promise<void> => {
   }
 };
 
+/**
+ * A VA can only be assigned to a client they were hired for in the ATS, and
+ * only once at a time: a second open (active or on hold) assignment for the
+ * same VA and client would double their hours, reminders and reviews.
+ */
+async function assertCanAssign(
+  candidateId: string,
+  clientId: string
+): Promise<void> {
+  const candidate = new mongoose.Types.ObjectId(candidateId);
+  const client = new mongoose.Types.ObjectId(clientId);
+
+  const hired = await Application.exists({
+    candidateId: candidate,
+    clientId: client,
+    phase: 'hired',
+  });
+  if (!hired) {
+    throw new AppError(
+      400,
+      'VA_NOT_HIRED_FOR_CLIENT',
+      'This VA is not hired for this client in the ATS. Hire them on one of the client’s jobs first.'
+    );
+  }
+
+  const open = await Assignment.exists({
+    candidateId: candidate,
+    clientId: client,
+    status: { $in: ['active', 'on_hold'] },
+  });
+  if (open) {
+    throw new AppError(
+      409,
+      'ASSIGNMENT_EXISTS',
+      'This VA already has an open assignment with this client. Edit that one, or end it first.'
+    );
+  }
+}
+
 export const createAssignment = async (
   input: CreateAssignmentInput,
   createdBy: string
@@ -148,6 +188,7 @@ export const createAssignment = async (
   const client = await Client.findById(input.clientId);
   if (!client) throw new AppError(404, 'CLIENT_NOT_FOUND', 'Client not found');
 
+  await assertCanAssign(input.candidateId, input.clientId);
   await assertValidAccountManager(input.accountManagerId);
   if (input.endDate && new Date(input.endDate) < new Date(input.startDate)) {
     throw new AppError(

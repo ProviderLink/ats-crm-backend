@@ -1,10 +1,18 @@
 import mongoose from 'mongoose';
+import { getCompanyTimezone } from '../../shared/utils/companyTimezone';
+import { formatDateKey } from '../../shared/utils/timezone';
 import { createLog } from '../activity-logs/activityLog.service';
 import Application from '../applications/application.model';
+import {
+  weeklyHoursOf,
+  type EmploymentType,
+  type OfficeHours,
+} from '../applications/workSchedule';
 import Candidate from '../candidates/candidate.model';
 import Client from '../clients/client.model';
 import { addNote, listNotes } from '../clients/client.service';
 import type { ClientNote, CreateClientNoteInput } from '../clients/client.types';
+import Job from '../jobs/job.model';
 import User from '../users/user.model';
 import type {
   IClientAccount,
@@ -224,27 +232,78 @@ export const updateClientAccount = async (
   return toClientAccount(client)!;
 };
 
+export interface HiredVaForClient {
+  id: string;
+  firstName: string;
+  lastName: string;
+  /**
+   * The VA's latest ATS hire with this client, used to fill in a new CRM
+   * assignment. `startDate` is the hire day in the company time zone.
+   */
+  hire: {
+    applicationId: string;
+    jobTitle: string | null;
+    startDate: string | null;
+    employmentType: EmploymentType | null;
+    weeklyHours: number | null;
+  } | null;
+}
+
 export const getHiredVasForClient = async (
   clientId: string
-): Promise<{ id: string; firstName: string; lastName: string }[]> => {
+): Promise<HiredVaForClient[]> => {
   if (!mongoose.Types.ObjectId.isValid(clientId)) return [];
 
-  const candidateIds = await Application.find({
+  const hires = await Application.find({
     clientId: new mongoose.Types.ObjectId(clientId),
     phase: 'hired',
-  }).distinct('candidateId');
+  })
+    .select('candidateId jobId hiredAt createdAt employmentType officeHours')
+    .sort({ hiredAt: -1 })
+    .lean();
 
-  if (candidateIds.length === 0) return [];
+  if (hires.length === 0) return [];
 
-  const candidates = await Candidate.find({
-    _id: { $in: candidateIds },
-  }).select('_id firstName lastName');
+  // Newest hire first, so the first one seen per VA is their latest.
+  const latest = new Map<string, (typeof hires)[number]>();
+  for (const h of hires) {
+    const key = String(h.candidateId);
+    if (!latest.has(key)) latest.set(key, h);
+  }
 
-  return candidates.map(c => ({
-    id: String(c._id),
-    firstName: String((c as any).firstName ?? ''),
-    lastName: String((c as any).lastName ?? ''),
-  }));
+  const [candidates, jobs, timeZone] = await Promise.all([
+    Candidate.find({ _id: { $in: [...latest.keys()] } }).select(
+      '_id firstName lastName'
+    ),
+    Job.find({ _id: { $in: [...latest.values()].map(h => h.jobId) } })
+      .select('title')
+      .lean(),
+    getCompanyTimezone(),
+  ]);
+  const jobTitle = new Map(jobs.map(j => [String(j._id), String(j.title)]));
+
+  return candidates.map(c => {
+    const h = latest.get(String(c._id));
+    const hiredOn = h?.hiredAt ?? h?.createdAt ?? null;
+    return {
+      id: String(c._id),
+      firstName: String((c as any).firstName ?? ''),
+      lastName: String((c as any).lastName ?? ''),
+      hire: h
+        ? {
+            applicationId: String(h._id),
+            jobTitle: jobTitle.get(String(h.jobId)) ?? null,
+            startDate: hiredOn
+              ? formatDateKey(new Date(hiredOn), timeZone)
+              : null,
+            employmentType: (h.employmentType as EmploymentType | null) ?? null,
+            weeklyHours: weeklyHoursOf(
+              (h.officeHours as OfficeHours | null | undefined) ?? null
+            ),
+          }
+        : null,
+    };
+  });
 };
 
 type NoteWithAuthor = ClientNote & { authorName: string };

@@ -80,3 +80,23 @@ export function describeOfficeHours(h: OfficeHours | null | undefined): string {
 export function describeEmploymentType(t: EmploymentType | null | undefined): string {
   return t === 'full_time' ? 'Full-time' : t === 'part_time' ? 'Part-time' : 'not set';
 }
+
+function minutesOf(hhmm: string): number | null {
+  const m = /^(\d{2}):(\d{2})$/.exec(hhmm);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+/**
+ * Hours a week the office hours add up to (overnight shifts included),
+ * rounded to whole hours and kept within 1-60 as a CRM assignment allows.
+ * Null when there are no usable office hours.
+ */
+export function weeklyHoursOf(h: OfficeHours | null | undefined): number | null {
+  if (!h || h.days.length === 0) return null;
+  const s = minutesOf(h.start);
+  const e = minutesOf(h.end);
+  if (s === null || e === null || s === e) return null;
+  const perShift = e > s ? e - s : 24 * 60 - s + e;
+  const hours = Math.round((perShift * new Set(h.days).size) / 60);
+  return Math.min(60, Math.max(1, hours));
+}

@@ -107,6 +107,9 @@ const candidateSchema = new Schema(
       lowercase: true,
       trim: true,
     },
+    // Optional work address for a hired VA; may become their CRM login.
+    // The personal `email` above is never overwritten.
+    workEmail: { type: String, default: null, lowercase: true, trim: true },
     phone: { type: String, default: '' },
     avatar: { type: String, default: null },
 
@@ -193,6 +196,7 @@ candidateSchema.index({ status: 1 });
 candidateSchema.index({ inTalentPool: 1 });
 candidateSchema.index({ eligibilityStatus: 1 });
 candidateSchema.index({ phoneNormalized: 1 }, { sparse: true });
+candidateSchema.index({ workEmail: 1 }, { sparse: true });
 candidateSchema.index({ tags: 1 });
 candidateSchema.index({ createdAt: -1 });
 candidateSchema.index({ firstName: 'text', lastName: 'text', email: 'text' });
@@ -218,6 +222,7 @@ candidateSchema.methods.toSafeObject = function (): ICandidate {
   if (!raw['status']) raw['status'] = 'pending';
   if (!raw['eligibilityStatus']) raw['eligibilityStatus'] = 'eligible';
   if (!raw['legalHold']) raw['legalHold'] = false;
+  if (!raw['workEmail']) raw['workEmail'] = null;
   // Never hand out the storage URL of a resume or portfolio file: users get
   // our signed-in route instead (see shared/utils/candidateFiles.ts).
   raw['resumeUrl'] = toCandidateFileApiUrl(

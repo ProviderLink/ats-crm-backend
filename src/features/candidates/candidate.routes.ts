@@ -34,6 +34,7 @@ import {
   updateCandidate,
   updateEligibility,
   updateTalentPool,
+  updateWorkEmail,
   uploadAvatar as uploadAvatarController,
 } from './candidate.controller';
 
@@ -321,6 +322,21 @@ router.post(
   requirePermission('candidates', 'write'),
   uploadAvatar,
   uploadAvatarController
+);
+
+const workEmailSchema = z.object({
+  // null (or empty) removes it.
+  workEmail: z
+    .union([z.string().trim().email(), z.literal(''), z.null()])
+    .transform(v => (v ? v : null)),
+});
+
+router.patch(
+  '/:id/work-email',
+  requirePermission('candidates', 'write'),
+  validate(z.object({ id: objectId }), 'params'),
+  validate(workEmailSchema),
+  updateWorkEmail
 );
 
 router.patch(

@@ -28,6 +28,7 @@ import {
   assignedCandidateIds,
   limitToScope,
 } from '../../shared/utils/candidateScope';
+import { setCandidateWorkEmail } from '../users/vaEmail.service';
 
 export const getAllCandidates = catchAsync(
   async (req: Request, res: Response) => {
@@ -345,6 +346,17 @@ export const updateCandidate = catchAsync(
       updatedBy
     );
     sendSuccess(res, candidate, 'Candidate updated', 200);
+  }
+);
+
+export const updateWorkEmail = catchAsync(
+  async (req: Request, res: Response) => {
+    const candidate = await setCandidateWorkEmail(
+      req.params.id,
+      req.body.workEmail ?? null,
+      req.user!._id
+    );
+    sendSuccess(res, candidate, 'Work email updated', 200);
   }
 );
 

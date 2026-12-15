@@ -5,6 +5,7 @@ import { requirePermission } from '../../shared/middleware/authorize';
 import { uploadUserAvatarFile } from '../../shared/middleware/upload';
 import { validate } from '../../shared/validators/common.validator';
 import {
+  changeLoginEmail,
   createUser,
   deactivateUser,
   getAllUsers,
@@ -80,6 +81,12 @@ const provisionClientSchema = z.object({
 
 const provisionVASchema = z.object({
   candidateId: z.string().min(1),
+  // The candidate's work or personal email; omitted = work, else personal.
+  email: z.string().email().optional(),
+});
+
+const changeLoginEmailSchema = z.object({
+  email: z.string().email(),
 });
 
 router.use(authenticate);
@@ -132,6 +139,12 @@ router.post(
   '/:id/resend-invite',
   requirePermission('team', 'write'),
   resendInvite
+);
+router.post(
+  '/:id/change-login-email',
+  requirePermission('team', 'manage'),
+  validate(changeLoginEmailSchema),
+  changeLoginEmail
 );
 router.post(
   '/:id/revoke-crm',

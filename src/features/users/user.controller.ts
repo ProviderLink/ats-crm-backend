@@ -14,6 +14,12 @@ import Candidate from '../candidates/candidate.model';
 import Client from '../clients/client.model';
 import User from './user.model';
 import * as userService from './user.service';
+import {
+  assertEmailFreeForVa,
+  changeVaLoginEmail,
+  findVaLogin,
+} from './vaEmail.service';
+import { resolveProvisionEmail } from './vaEmail';
 
 const isAdminRequest = (req: Request): boolean =>
   req.user!.roles.includes('admin');
@@ -353,25 +359,50 @@ export const provisionClient = catchAsync(
  * Looks up the candidate and creates a CRM user (role=va).
  */
 export const provisionVA = catchAsync(async (req: Request, res: Response) => {
-  const { candidateId } = req.body;
+  const { candidateId, email: requestedEmail } = req.body as {
+    candidateId: string;
+    email?: string;
+  };
 
   const candidate = await Candidate.findById(candidateId);
   if (!candidate) {
     throw new AppError(404, 'CANDIDATE_NOT_FOUND', 'Candidate not found');
   }
-  if (!candidate.email) {
+  if (candidate.status !== 'hired') {
     throw new AppError(
       400,
       'VALIDATION_ERROR',
-      'Candidate has no email address on file'
+      'CRM access can only be given to a hired VA'
     );
   }
+
+  // Only the candidate's own work or personal email may be invited.
+  const email = resolveProvisionEmail(candidate, requestedEmail);
+  if (!email) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      "Choose the VA's work email or personal email"
+    );
+  }
+
+  // One CRM account per VA: an existing one is moved with "Change CRM login
+  // email", never duplicated under a second address.
+  const existing = await findVaLogin(candidateId).select('email');
+  if (existing && existing.email !== email) {
+    throw new AppError(
+      409,
+      'VA_HAS_CRM_ACCOUNT',
+      `This VA already has a CRM account with ${existing.email}. Use "Change CRM login email" to switch it.`
+    );
+  }
+  await assertEmailFreeForVa(email, candidateId);
 
   const { user, inviteToken } = await userService.provisionVA(
     candidateId,
     candidate.firstName,
     candidate.lastName,
-    candidate.email,
+    email,
     req.user!._id
   );
 
@@ -398,6 +429,22 @@ export const provisionVA = catchAsync(async (req: Request, res: Response) => {
     201
   );
 });
+
+/**
+ * POST /shared/users/:id/change-login-email
+ * Moves a VA's CRM login to another address (see changeVaLoginEmail).
+ */
+export const changeLoginEmail = catchAsync(
+  async (req: Request, res: Response) => {
+    const { id } = req.params;
+    await assertCanManageTarget(req, id);
+    const user = await changeVaLoginEmail(id, req.body.email, {
+      id: req.user!._id,
+      name: `${req.user!.firstName} ${req.user!.lastName}`.trim(),
+    });
+    sendSuccess(res, user, 'CRM login email changed', 200);
+  }
+);
 
 /**
  * POST /shared/users/:id/revoke-crm

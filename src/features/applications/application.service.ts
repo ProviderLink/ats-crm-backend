@@ -1,6 +1,5 @@
 import { cachedList } from '../../shared/utils/listCache';
 import mongoose from 'mongoose';
-import { env } from '../../config/env';
 import {
   runCandidateScoring,
   runResumeParsing,
@@ -15,7 +14,6 @@ import type { ICandidate } from '../candidates/candidate.types';
 import DispositionReason from '../disposition-reasons/dispositionReason.model';
 import { cancelUpcomingInterviews } from '../interviews/interview.service';
 import Job from '../jobs/job.model';
-import * as userService from '../users/user.service';
 import Application from './application.model';
 import type {
   ApproveApplicationInput,
@@ -830,39 +828,8 @@ export const hireApplication = async (
     input.hiredBy
   );
 
-  const candidate = await Candidate.findById(application.candidateId);
-  if (!candidate) {
-    throw new AppError(404, 'CANDIDATE_NOT_FOUND', 'Candidate not found');
-  }
-
-  // The hire is already saved, so a CRM provisioning problem must not fail it:
-  // the "Give CRM Portal Access" button on the candidate can be used to retry.
-  try {
-    const { inviteToken } = await userService.provisionVA(
-      String(candidate._id),
-      candidate.firstName,
-      candidate.lastName,
-      candidate.email,
-      input.hiredBy
-    );
-
-    if (inviteToken !== null) {
-      userService
-        .sendTeamMemberInvite({
-          email: candidate.email,
-          firstName: candidate.firstName,
-          inviteToken,
-          invitedByName: 'ATS System',
-          // A VA works in the CRM, so the invite must open the CRM page.
-          inviteUrl: `${env.CRM_FRONTEND_URL}/accept-invitation?token=${inviteToken}`,
-        })
-        .catch(err => {
-          console.error('Failed to send VA invite email:', err);
-        });
-    }
-  } catch (err) {
-    console.error('Failed to provision CRM access for hired VA:', err);
-  }
+  // CRM access is no longer given on hire: an admin gives it from the hired
+  // VA with "Give CRM Portal Access", choosing the work or personal email.
 
   createLog({
     action: 'hired',

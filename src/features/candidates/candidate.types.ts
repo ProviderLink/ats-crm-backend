@@ -51,6 +51,8 @@ export interface ICandidate {
   firstName: string;
   lastName: string;
   email: string;
+  /** Hired VA's work address; null when not set. */
+  workEmail: string | null;
   phone: string;
   avatar: string | null;
   resumeUrl: string;

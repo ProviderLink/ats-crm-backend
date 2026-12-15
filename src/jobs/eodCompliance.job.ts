@@ -1,6 +1,7 @@
 import os from 'os';
 import { createLog } from '../features/activity-logs/activityLog.service';
 import Assignment from '../features/assignments/assignment.model';
+import { getVaActiveEmail } from '../features/users/vaEmail.service';
 import Candidate from '../features/candidates/candidate.model';
 import { createEodReminder } from '../features/eod-reminders/eodReminder.service';
 import EodSubmission from '../features/eod-submissions/eodSubmission.model';
@@ -53,7 +54,8 @@ async function runEodComplianceCheck(): Promise<void> {
       const candidate = await Candidate.findById(assignment.candidateId);
       if (!candidate) continue;
 
-      const vaEmail = candidate.email;
+      // Work email or CRM login when set, else personal (see pickVaActiveEmail).
+      const vaEmail = await getVaActiveEmail(candidate);
       const vaName = `${candidate.firstName} ${candidate.lastName}`;
 
       let status: 'sent' | 'failed' = 'sent';

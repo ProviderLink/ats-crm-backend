@@ -25,6 +25,7 @@ import {
   getCandidateCountsByJob,
   getApplicationById,
   hireApplication,
+  updateHireDate,
   moveStage,
   moveToTalentPool,
   rejectApplication,
@@ -95,6 +96,18 @@ router.patch(
   '/:id/hire',
   requirePermission('candidates', 'write'),
   hireApplication
+);
+
+const hireDateSchema = z.object({
+  // A calendar day, YYYY-MM-DD (checked further in the service).
+  hiredAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+});
+
+router.patch(
+  '/:id/hire-date',
+  requirePermission('candidates', 'write'),
+  validate(hireDateSchema),
+  updateHireDate
 );
 
 router.patch(

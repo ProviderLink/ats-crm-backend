@@ -142,6 +142,17 @@ export const hireApplication = catchAsync(
   }
 );
 
+export const updateHireDate = catchAsync(
+  async (req: Request, res: Response) => {
+    const application = await applicationService.updateHireDate(
+      req.params.id,
+      req.body.hiredAt,
+      req.user!._id
+    );
+    sendSuccess(res, application, 'Hire date updated', 200);
+  }
+);
+
 export const updateNotes = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
   const { notes } = req.body;

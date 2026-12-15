@@ -15,6 +15,7 @@ import DispositionReason from '../disposition-reasons/dispositionReason.model';
 import { cancelUpcomingInterviews } from '../interviews/interview.service';
 import Job from '../jobs/job.model';
 import Application from './application.model';
+import { formatHireDay, hireDayProblem, parseHireDay } from './hireDate';
 import type {
   ApproveApplicationInput,
   CreateApplicationInput,
@@ -847,6 +848,62 @@ export const hireApplication = async (
     phase: 'hired',
   });
   await cancelUpcomingInterviews(id, input.hiredBy);
+  return result;
+};
+
+/**
+ * Corrects the day a VA was hired for this job (e.g. a hire recorded on the
+ * day it was entered, not the day they started). Tenure is counted from it.
+ */
+export const updateHireDate = async (
+  id: string,
+  day: string,
+  updatedBy: string
+): Promise<IApplication> => {
+  const application = await Application.findById(id);
+  if (!application) {
+    throw new AppError(404, 'APPLICATION_NOT_FOUND', 'Application not found');
+  }
+  if (application.phase !== 'hired') {
+    throw new AppError(
+      400,
+      'APPLICATION_INVALID_PHASE',
+      'Only a hire record has a hire date'
+    );
+  }
+  const hiredAt = parseHireDay(day);
+  if (!hiredAt) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Enter a valid date');
+  }
+  const problem = hireDayProblem(hiredAt);
+  if (problem) throw new AppError(400, 'VALIDATION_ERROR', problem);
+
+  const before = application.hiredAt ?? null;
+  if (before && formatHireDay(before) === formatHireDay(hiredAt)) {
+    return application.toSafeObject();
+  }
+
+  application.hiredAt = hiredAt;
+  application.updatedBy = new mongoose.Types.ObjectId(updatedBy);
+  await application.save();
+
+  const job = await Job.findById(application.jobId).select('title');
+  createLog({
+    action: 'updated',
+    resourceType: 'candidate',
+    resourceId: String(application.candidateId),
+    relatedType: 'application',
+    relatedId: id,
+    metadata: {
+      changes: [
+        `Hire date${job ? ` for "${job.title}"` : ''} changed from ${formatHireDay(before)} to ${formatHireDay(hiredAt)}`,
+      ],
+    },
+    performedBy: updatedBy,
+  });
+
+  const result = application.toSafeObject();
+  emitToAts('applications', 'application:updated', result);
   return result;
 };
 

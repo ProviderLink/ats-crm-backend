@@ -7,6 +7,7 @@ import {
 import { sendSuccess } from '../../shared/utils/response';
 import { assertManagesAssignment, isAccountManagerOnly } from './assignmentScope';
 import * as assignmentService from './assignment.service';
+import { tasksForAssignment } from './jobTasks';
 
 export const getAllAssignments = catchAsync(
   async (req: Request, res: Response) => {
@@ -42,6 +43,13 @@ export const getAssignmentById = catchAsync(
     assertOwnsRecord(req.user!, assignment);
     assertManagesAssignment(req.user!, assignment);
     sendSuccess(res, assignment, 'Assignment retrieved', 200);
+  }
+);
+
+export const getAssignmentTasks = catchAsync(
+  async (req: Request, res: Response) => {
+    const tasks = await tasksForAssignment(req.params.id, req.user!);
+    sendSuccess(res, tasks, 'Tasks retrieved', 200);
   }
 );
 

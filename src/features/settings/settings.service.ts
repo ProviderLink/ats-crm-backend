@@ -35,6 +35,11 @@ function describeSettingsChanges(before: ISettings, after: ISettings): string[] 
       before.applicationConfirmation.enabled,
       after.applicationConfirmation.enabled,
     ],
+    [
+      'EOD email to clients',
+      before.eodClientEmail.enabled,
+      after.eodClientEmail.enabled,
+    ],
   ];
   for (const [name, was, now] of toggles) {
     if (was !== now) {
@@ -121,6 +126,11 @@ export const updateSettings = async (
         .templateId as unknown as typeof settings.applicationConfirmation.templateId;
     }
     settings.markModified('applicationConfirmation');
+  }
+
+  if (input.eodClientEmail?.enabled !== undefined) {
+    settings.eodClientEmail.enabled = input.eodClientEmail.enabled;
+    settings.markModified('eodClientEmail');
   }
 
   if (input.companyTimezone) {

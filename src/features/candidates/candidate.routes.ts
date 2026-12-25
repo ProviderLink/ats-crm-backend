@@ -114,9 +114,9 @@ const createCandidateSchema = z.object({
 });
 
 const updateCandidateSchema = z.object({
-  firstName: z.string().min(1).max(50).optional(),
-  lastName: z.string().min(1).max(50).optional(),
-  phone: z.string().min(1).optional(),
+  firstName: z.string().trim().min(1).max(50).optional(),
+  lastName: z.string().trim().min(1).max(50).optional(),
+  phone: z.string().trim().min(1).optional(),
   videoIntroUrl: httpUrlSchema.optional().nullable(),
   videoIntroSource: z.enum(['cloudinary', 'external']).optional().nullable(),
   yearsOfExperience: z.number().min(0).optional(),

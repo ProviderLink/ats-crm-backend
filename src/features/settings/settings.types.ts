@@ -15,6 +15,10 @@ export interface ISettings {
     enabled: boolean;
     templateId: string | null;
   };
+  /** Email each submitted EOD to its client. */
+  eodClientEmail: {
+    enabled: boolean;
+  };
   companyTimezone: string;
   createdAt: Date;
   updatedAt: Date;
@@ -35,6 +39,9 @@ export interface UpdateSettingsInput {
   applicationConfirmation?: {
     enabled?: boolean;
     templateId?: string | null;
+  };
+  eodClientEmail?: {
+    enabled?: boolean;
   };
   companyTimezone?: string;
 }

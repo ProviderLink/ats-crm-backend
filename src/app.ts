@@ -53,6 +53,8 @@ import tagRouter from './features/tags/tag.routes';
 import userRouter from './features/users/user.routes';
 import vaProfileRouter from './features/va-profiles/vaProfile.routes';
 import webhookRouter from './features/webhooks/webhook.routes';
+import dayOffRouter from './features/days-off/dayOff.routes';
+import workCategoryRouter from './features/work-categories/workCategory.routes';
 import workEntryRouter from './features/work-entries/workEntry.routes';
 import { startBackgroundJobs } from './jobs';
 import { seedEmailTemplates } from './scripts/seed-email-templates';
@@ -157,6 +159,8 @@ app.use('/api/v1/ats/exchange-rates', exchangeRateRouter);
 
 // CRM routes
 app.use('/api/v1/crm/assignments', assignmentRouter);
+app.use('/api/v1/crm/work-categories', workCategoryRouter);
+app.use('/api/v1/crm/days-off', dayOffRouter);
 app.use('/api/v1/crm/work-entries', workEntryRouter);
 app.use('/api/v1/crm/eod-submissions', eodSubmissionRouter);
 app.use('/api/v1/crm/eod-reminders', eodReminderRouter);

@@ -159,11 +159,27 @@ export const getCrmAccountsList = catchAsync(
       })(),
     ]);
 
+    // A VA's name and phone are kept in the ATS, so they are read from there.
+    const candidates = await Candidate.find({
+      _id: { $in: vaUsers.map(u => u.candidateRef) },
+    }).select('firstName lastName phone');
+    const candidateById = new Map(candidates.map(c => [String(c._id), c]));
+
     sendSuccess(
       res,
       {
         clients: clientUsers.map(u => u.toSafeObject()),
-        vas: vaUsers.map(u => u.toSafeObject()),
+        vas: vaUsers.map(u => {
+          const va = candidateById.get(String(u.candidateRef));
+          return {
+            ...u.toSafeObject(),
+            ...(va && {
+              firstName: va.firstName,
+              lastName: va.lastName,
+              phone: va.phone,
+            }),
+          };
+        }),
       },
       'CRM accounts retrieved',
       200
@@ -303,6 +319,13 @@ export const provisionClient = catchAsync(
     if (!client) {
       throw new AppError(404, 'CLIENT_NOT_FOUND', 'Client not found');
     }
+    if (client.status !== 'active') {
+      throw new AppError(
+        400,
+        'CLIENT_NOT_ACTIVE',
+        'Set the client to Active before giving CRM access'
+      );
+    }
 
     const primaryContact = client.contacts?.find(
       (c: { isPrimary: boolean }) => c.isPrimary
@@ -373,6 +396,13 @@ export const provisionVA = catchAsync(async (req: Request, res: Response) => {
       400,
       'VALIDATION_ERROR',
       'CRM access can only be given to a hired VA'
+    );
+  }
+  if (candidate.eligibilityStatus === 'permanently_ineligible') {
+    throw new AppError(
+      400,
+      'CANDIDATE_PERMANENTLY_INELIGIBLE',
+      'This VA is marked ineligible, so they cannot be given CRM access'
     );
   }
 

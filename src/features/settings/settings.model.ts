@@ -46,6 +46,14 @@ const applicationConfirmationSchema = new Schema(
   { _id: false }
 );
 
+const eodClientEmailSchema = new Schema(
+  {
+    // Off until approved: VA-written text may contain patient details.
+    enabled: { type: Boolean, default: false },
+  },
+  { _id: false }
+);
+
 const settingsSchema = new Schema<ISettingsDocument, ISettingsModel>(
   {
     email: { type: emailSchema, default: () => ({}) },
@@ -54,6 +62,7 @@ const settingsSchema = new Schema<ISettingsDocument, ISettingsModel>(
       type: applicationConfirmationSchema,
       default: () => ({}),
     },
+    eodClientEmail: { type: eodClientEmailSchema, default: () => ({}) },
     companyTimezone: {
       type: String,
       default: DEFAULT_TIMEZONE,

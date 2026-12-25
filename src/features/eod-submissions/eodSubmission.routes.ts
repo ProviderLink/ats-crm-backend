@@ -63,8 +63,15 @@ const createEodSchema = createEodObjectSchema
     }
   );
 
-const updateEodSchema = createEodObjectSchema
-  .omit({ assignmentId: true, date: true })
+/** Role and day are fixed once filed; an edit cannot empty a required answer. */
+export const updateEodSchema = createEodObjectSchema
+  .omit({ assignmentId: true, date: true, hoursWorked: true })
+  .extend({
+    workEntries: z
+      .array(workEntrySchema)
+      .min(1, 'At least one work entry is required'),
+    communicatedWithClient: z.enum(['yes', 'no', 'other']),
+  })
   .partial();
 
 const router = Router();

@@ -10,6 +10,7 @@ import { createLog } from '../activity-logs/activityLog.service';
 import Assignment from '../assignments/assignment.model';
 import Candidate from '../candidates/candidate.model';
 import Client from '../clients/client.model';
+import { assertCategoryForRole } from '../work-categories/workCategory.service';
 import WorkEntry from './workEntry.model';
 import type {
   CreateWorkEntryInput,
@@ -154,6 +155,8 @@ export const createWorkEntry = async (
     );
   }
 
+  await assertCategoryForRole(input.taskCategory, assignment.serviceType);
+
   const workEntry = await WorkEntry.create({
     assignmentId: new mongoose.Types.ObjectId(input.assignmentId),
     candidateId: assignment.candidateId,
@@ -162,6 +165,7 @@ export const createWorkEntry = async (
     entryTime: input.entryTime,
     taskCategory: input.taskCategory,
     taskDescription: input.taskDescription,
+    quantity: input.quantity,
     timeSpent: input.timeSpent,
     status: input.status ?? 'completed',
     notes: input.notes ?? null,
@@ -194,10 +198,23 @@ export const updateWorkEntry = async (
   if (input.entryDate !== undefined)
     workEntry.entryDate = new Date(input.entryDate);
   if (input.entryTime !== undefined) workEntry.entryTime = input.entryTime;
-  if (input.taskCategory !== undefined)
+  // An unchanged category stays valid, even one that has since been removed.
+  if (
+    input.taskCategory !== undefined &&
+    input.taskCategory !== workEntry.taskCategory
+  ) {
+    const assignment = await Assignment.findById(workEntry.assignmentId).select(
+      'serviceType'
+    );
+    await assertCategoryForRole(
+      input.taskCategory,
+      assignment?.serviceType ?? ''
+    );
     workEntry.taskCategory = input.taskCategory;
+  }
   if (input.taskDescription !== undefined)
     workEntry.taskDescription = input.taskDescription;
+  if (input.quantity !== undefined) workEntry.quantity = input.quantity;
   if (input.timeSpent !== undefined) workEntry.timeSpent = input.timeSpent;
   if (input.status !== undefined) workEntry.status = input.status;
   if (input.notes !== undefined) workEntry.notes = input.notes ?? null;

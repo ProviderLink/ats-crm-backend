@@ -57,6 +57,13 @@ router.get(
   assignmentController.getAssignmentById
 );
 
+// The VA's own list of tasks to pick from in Log Work.
+router.get(
+  '/:id/tasks',
+  requireRoles('va'),
+  assignmentController.getAssignmentTasks
+);
+
 router.patch(
   '/:id',
   requireRoles('admin'),

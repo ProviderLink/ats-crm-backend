@@ -2,7 +2,10 @@ export interface IAssignment {
   _id: string;
   candidateId: string;
   clientId: string;
+  /** The ATS hire record it was created from. */
+  applicationId: string | null;
   companyName?: string;
+  candidateName?: string;
   status: string;
   serviceType: string;
   weeklyHours: number;

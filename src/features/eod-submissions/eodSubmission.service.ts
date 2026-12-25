@@ -8,8 +8,10 @@ import {
 import { emitToCrm } from '../../sockets';
 import { createLog } from '../activity-logs/activityLog.service';
 import Assignment from '../assignments/assignment.model';
+import { EOD_REMINDER_HOUR } from '../assignments/eodStart';
 import Candidate from '../candidates/candidate.model';
 import Client from '../clients/client.model';
+import { emailEodToClient } from './eodClientEmail';
 import EodSubmission from './eodSubmission.model';
 import type {
   CreateEodSubmissionInput,
@@ -204,9 +206,15 @@ export const getEodSubmissionById = async (
 export const getEodContext = async (): Promise<{
   dateKey: string;
   timezone: string;
+  /** Hour of the company day the missing-EOD reminder is emailed. */
+  reminderHour: number;
 }> => {
   const companyDay = await resolveCompanyDay();
-  return { dateKey: companyDay.dateKey, timezone: companyDay.timezone };
+  return {
+    dateKey: companyDay.dateKey,
+    timezone: companyDay.timezone,
+    reminderHour: EOD_REMINDER_HOUR,
+  };
 };
 
 export const createEodSubmission = async (
@@ -294,8 +302,24 @@ export const createEodSubmission = async (
     performedBy: submittedBy ?? null,
   });
 
-  return eodSubmission.toSafeObject();
+  const result = eodSubmission.toSafeObject();
+  // In the background: the VA does not wait for it, and it never fails this.
+  void emailEodToClient(result);
+  return result;
 };
+
+/** What the activity log says when these parts of a report were edited. */
+const CHANGE_LABELS = [
+  { fields: ['shiftStart', 'shiftEnd'], label: 'Shift times updated' },
+  { fields: ['workEntries', 'summaryOfWork'], label: 'Work entries updated' },
+  { fields: ['pendingTasks'], label: 'Pending tasks updated' },
+  { fields: ['blockers'], label: 'Blockers updated' },
+  {
+    fields: ['communicatedWithClient', 'clientNote'],
+    label: 'Client note updated',
+  },
+  { fields: ['notes'], label: 'Notes updated' },
+];
 
 export const updateEodSubmission = async (
   id: string,
@@ -308,6 +332,16 @@ export const updateEodSubmission = async (
     throw new AppError(404, 'EOD_NOT_FOUND', 'EOD submission not found');
   if (actor) assertOwnsCandidate(actor, eodSubmission.candidateId);
 
+  // Open until the company day ends; after that the report is final.
+  const today = await resolveCompanyDay();
+  if (eodSubmission.dateKey !== today.dateKey) {
+    throw new AppError(
+      409,
+      'EOD_LOCKED',
+      `The EOD for ${eodSubmission.dateKey} can no longer be changed. An EOD can only be edited on the same day (company time).`
+    );
+  }
+
   if (input.shiftStart !== undefined)
     eodSubmission.shiftStart = input.shiftStart;
   if (input.shiftEnd !== undefined) eodSubmission.shiftEnd = input.shiftEnd;
@@ -318,8 +352,6 @@ export const updateEodSubmission = async (
       eodSubmission.shiftStart,
       eodSubmission.shiftEnd
     );
-  } else if (input.hoursWorked !== undefined) {
-    eodSubmission.hoursWorked = input.hoursWorked;
   }
   if (input.summaryOfWork !== undefined)
     eodSubmission.summaryOfWork = input.summaryOfWork ?? null;
@@ -335,17 +367,13 @@ export const updateEodSubmission = async (
   if (input.clientNote !== undefined)
     eodSubmission.clientNote = input.clientNote ?? null;
 
+  // Read before saving, which clears what was modified.
+  const changed = CHANGE_LABELS.filter(({ fields }) =>
+    fields.some(field => eodSubmission.isModified(field))
+  ).map(({ label }) => label);
+
   await eodSubmission.save();
 
-  const changed: string[] = [];
-  if (input.shiftStart !== undefined || input.shiftEnd !== undefined)
-    changed.push('Shift times updated');
-  if (input.workEntries !== undefined || input.summaryOfWork !== undefined)
-    changed.push('Work entries updated');
-  if (input.pendingTasks !== undefined) changed.push('Pending tasks updated');
-  if (input.blockers !== undefined) changed.push('Blockers updated');
-  if (input.communicatedWithClient !== undefined || input.clientNote !== undefined)
-    changed.push('Client note updated');
   createLog({
     action: 'eod_updated',
     resourceType: 'eod',

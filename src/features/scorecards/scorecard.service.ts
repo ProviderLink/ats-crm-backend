@@ -6,8 +6,10 @@ import { createLog } from '../activity-logs/activityLog.service';
 import Assignment, {
   type IAssignmentDocument,
 } from '../assignments/assignment.model';
+import { eodReportingStarted, reportsDueFrom } from '../assignments/eodStart';
 import Candidate from '../candidates/candidate.model';
 import Client from '../clients/client.model';
+import { loadDaysOff, type OffFor } from '../days-off/daysOff';
 import Scorecard from './scorecard.model';
 import type { IScorecard } from './scorecard.types';
 import { loadWorkActivity } from './workActivity';
@@ -194,6 +196,9 @@ export const generateMissingScorecardsForLastWeek = async (): Promise<{
   const today = formatDateKey(new Date(), companyTimezone);
   const week = getWeekRange(addDaysToDateKey(getWeekRange(today).dateKeyFrom, -1));
 
+  // The first scored week is the first full week of EOD reporting.
+  if (!eodReportingStarted(week.dateKeyFrom)) return { generated: 0 };
+
   const assignments = await Assignment.find({
     startDate: { $lte: week.weekEnd },
     $or: [
@@ -215,12 +220,48 @@ export const generateMissingScorecardsForLastWeek = async (): Promise<{
   return { generated };
 };
 
+/**
+ * Work out again the scorecards already made for the weeks of a range of days,
+ * for the assignments that match. Weeks without a scorecard are left alone.
+ */
+export async function refreshScorecards(
+  fromKey: string,
+  toKey: string,
+  matches: (assignment: OffFor) => boolean
+): Promise<void> {
+  const existing = await Scorecard.find({
+    weekStart: {
+      $gte: getWeekRange(fromKey).weekStart,
+      $lte: new Date(`${toKey}T00:00:00.000Z`),
+    },
+  }).select('assignmentId weekStart');
+  if (existing.length === 0) return;
+
+  const assignments = (
+    await Assignment.find({ _id: { $in: existing.map(s => s.assignmentId) } })
+  ).filter(matches);
+  const companyTimezone = await getCompanyTimezone();
+  const weeks = new Map<string, Set<string>>();
+  for (const s of existing) {
+    const key = new Date(s.weekStart).toISOString().slice(0, 10);
+    weeks.set(key, (weeks.get(key) ?? new Set()).add(String(s.assignmentId)));
+  }
+  for (const [weekKey, ids] of weeks) {
+    await writeScorecards(
+      assignments.filter(a => ids.has(String(a._id))),
+      getWeekRange(weekKey),
+      companyTimezone
+    );
+  }
+}
+
 async function writeScorecards(
   assignments: IAssignmentDocument[],
   { weekStart, weekEnd, dateKeyFrom, dateKeyTo }: ReturnType<typeof getWeekRange>,
   companyTimezone: string
 ): Promise<number> {
   let generated = 0;
+  const daysOff = await loadDaysOff(dateKeyFrom, dateKeyTo);
 
   for (const assignment of assignments) {
     const activity = await loadWorkActivity(
@@ -239,10 +280,10 @@ async function writeScorecards(
     // EOD compliance: how many company business days had a submission.
     const eodCount = activity.eods.length;
     // Reports are due on working days from the assignment's start up to today,
-    // not on all seven days of the week.
+    // not on all seven days of the week, nor on days off.
     const dueFrom = [
       dateKeyFrom,
-      formatDateKey(assignment.startDate, companyTimezone),
+      reportsDueFrom(formatDateKey(assignment.startDate, companyTimezone)),
     ].reduce((a, b) => (a > b ? a : b));
     const dueTo = [
       dateKeyTo,
@@ -251,7 +292,9 @@ async function writeScorecards(
         ? [formatDateKey(assignment.endDate, companyTimezone)]
         : []),
     ].reduce((a, b) => (a < b ? a : b));
-    const dueDays = countWorkingDays(dueFrom, dueTo);
+    const dueDays = countWorkingDays(dueFrom, dueTo, day =>
+      daysOff.isOff(assignment, day)
+    );
     const eodComplianceRate =
       dueDays > 0 ? Math.min(100, Math.round((eodCount / dueDays) * 100)) : 100;
 

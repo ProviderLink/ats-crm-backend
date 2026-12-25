@@ -41,6 +41,8 @@ export interface IEodSubmission {
   communicatedWithClient?: CommunicatedWithClient | null;
   // Q3: Additional notes/updates the VA wants the client to know (boss EOD export)
   clientNote?: string | null;
+  /** When it was emailed to the client; null if it was not. */
+  clientEmailedAt?: string | Date | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -74,7 +76,6 @@ export interface CreateEodSubmissionInput {
 export interface UpdateEodSubmissionInput {
   shiftStart?: string;
   shiftEnd?: string;
-  hoursWorked?: number;
   summaryOfWork?: string | null;
   workEntries?: IEodWorkEntry[];
   pendingTasks?: string;

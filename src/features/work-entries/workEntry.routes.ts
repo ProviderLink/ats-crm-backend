@@ -8,20 +8,21 @@ import {
 import { validate } from '../../shared/validators/common.validator';
 import * as workEntryController from './workEntry.controller';
 
-const createWorkEntrySchema = z.object({
+export const createWorkEntrySchema = z.object({
   assignmentId: z.string(),
   entryDate: z.string().date(),
   entryTime: z
     .string()
     .regex(/^([01]\d|2[0-3]):([0-5]\d)$/, 'Time must be in HH:MM format'),
   taskCategory: z.string().min(1).max(100),
-  taskDescription: z.string().min(1),
+  taskDescription: z.string().trim().min(1),
+  quantity: z.number().int().min(1),
   timeSpent: z.number().int().min(1).max(480),
   status: z.enum(['completed', 'in_progress', 'pending']).optional(),
   notes: z.string().optional().nullable(),
 });
 
-const updateWorkEntrySchema = createWorkEntrySchema
+export const updateWorkEntrySchema = createWorkEntrySchema
   .omit({ assignmentId: true })
   .partial();
 

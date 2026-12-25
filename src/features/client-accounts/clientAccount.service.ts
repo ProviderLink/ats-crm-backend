@@ -77,6 +77,7 @@ export const getProvisionedClients = async (): Promise<
 
   const clients = await Client.find({
     _id: { $in: clientRefIds.map(id => new mongoose.Types.ObjectId(id)) },
+    status: 'active',
   }).select('_id companyName');
 
   return clients.map(c => ({
@@ -236,6 +237,8 @@ export interface HiredVaForClient {
   id: string;
   firstName: string;
   lastName: string;
+  /** False once the VA has left (marked ineligible in the ATS). */
+  isCurrent: boolean;
   /**
    * The VA's latest ATS hire with this client, used to fill in a new CRM
    * assignment. `startDate` is the hire day in the company time zone.
@@ -273,7 +276,7 @@ export const getHiredVasForClient = async (
 
   const [candidates, jobs, timeZone] = await Promise.all([
     Candidate.find({ _id: { $in: [...latest.keys()] } }).select(
-      '_id firstName lastName'
+      '_id firstName lastName eligibilityStatus'
     ),
     Job.find({ _id: { $in: [...latest.values()].map(h => h.jobId) } })
       .select('title')
@@ -289,6 +292,7 @@ export const getHiredVasForClient = async (
       id: String(c._id),
       firstName: String((c as any).firstName ?? ''),
       lastName: String((c as any).lastName ?? ''),
+      isCurrent: c.eligibilityStatus !== 'permanently_ineligible',
       hire: h
         ? {
             applicationId: String(h._id),

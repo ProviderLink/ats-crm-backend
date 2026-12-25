@@ -84,6 +84,8 @@ const eodSubmissionSchema = new Schema(
     },
     // Q3: Additional notes/updates the VA wants the client to know.
     clientNote: { type: String, default: null },
+    // When the report was emailed to the client; null if it was not.
+    clientEmailedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

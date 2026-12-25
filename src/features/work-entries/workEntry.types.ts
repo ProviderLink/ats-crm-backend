@@ -7,6 +7,8 @@ export interface IWorkEntry {
   entryTime: string;
   taskCategory: string;
   taskDescription: string;
+  /** How many were done. Null on entries logged before this was asked. */
+  quantity: number | null;
   timeSpent: number;
   status: string;
   notes: string | null;
@@ -20,6 +22,7 @@ export interface CreateWorkEntryInput {
   entryTime: string;
   taskCategory: string;
   taskDescription: string;
+  quantity: number;
   timeSpent: number;
   status?: string;
   notes?: string | null;
@@ -30,6 +33,7 @@ export interface UpdateWorkEntryInput {
   entryTime?: string;
   taskCategory?: string;
   taskDescription?: string;
+  quantity?: number;
   timeSpent?: number;
   status?: string;
   notes?: string | null;

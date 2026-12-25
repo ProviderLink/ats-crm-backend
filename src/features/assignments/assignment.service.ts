@@ -1,5 +1,4 @@
 import mongoose from 'mongoose';
-import { env } from '../../config/env';
 import AppError from '../../shared/utils/AppError';
 import { emitToCrm } from '../../sockets';
 import { createLog } from '../activity-logs/activityLog.service';
@@ -12,7 +11,6 @@ import {
   reassignCheckins,
 } from '../survey-reminders/surveyReminder.service';
 import User from '../users/user.model';
-import * as userService from '../users/user.service';
 import Assignment from './assignment.model';
 import type {
   CreateAssignmentInput,
@@ -118,7 +116,16 @@ export const getAssignmentById = async (id: string): Promise<IAssignment> => {
   const assignment = await Assignment.findById(id);
   if (!assignment)
     throw new AppError(404, 'ASSIGNMENT_NOT_FOUND', 'Assignment not found');
-  return assignment.toSafeObject();
+  const [client, candidate] = await Promise.all([
+    Client.findById(assignment.clientId).select('companyName'),
+    Candidate.findById(assignment.candidateId).select('firstName lastName'),
+  ]);
+  return {
+    ...assignment.toSafeObject(),
+    companyName: client?.companyName ?? '',
+    candidateName:
+      `${candidate?.firstName ?? ''} ${candidate?.lastName ?? ''}`.trim(),
+  };
 };
 
 /** The account manager must be an active CRM user who can manage assignments. */
@@ -142,19 +149,23 @@ const assertValidAccountManager = async (id: string): Promise<void> => {
  * A VA can only be assigned to a client they were hired for in the ATS, and
  * only once at a time: a second open (active or on hold) assignment for the
  * same VA and client would double their hours, reminders and reviews.
+ * Returns the hire the assignment belongs to.
  */
 async function assertCanAssign(
   candidateId: string,
   clientId: string
-): Promise<void> {
+): Promise<{ applicationId: mongoose.Types.ObjectId }> {
   const candidate = new mongoose.Types.ObjectId(candidateId);
   const client = new mongoose.Types.ObjectId(clientId);
 
-  const hired = await Application.exists({
+  // The latest hire, which is also the one the CRM form fills in from.
+  const hired = await Application.findOne({
     candidateId: candidate,
     clientId: client,
     phase: 'hired',
-  });
+  })
+    .sort({ hiredAt: -1 })
+    .select('_id');
   if (!hired) {
     throw new AppError(
       400,
@@ -175,6 +186,7 @@ async function assertCanAssign(
       'This VA already has an open assignment with this client. Edit that one, or end it first.'
     );
   }
+  return { applicationId: hired._id as mongoose.Types.ObjectId };
 }
 
 export const createAssignment = async (
@@ -187,8 +199,25 @@ export const createAssignment = async (
 
   const client = await Client.findById(input.clientId);
   if (!client) throw new AppError(404, 'CLIENT_NOT_FOUND', 'Client not found');
+  if (client.status !== 'active') {
+    throw new AppError(
+      400,
+      'CLIENT_NOT_ACTIVE',
+      'This client is not active in the ATS'
+    );
+  }
+  if (candidate.eligibilityStatus === 'permanently_ineligible') {
+    throw new AppError(
+      400,
+      'VA_HAS_LEFT',
+      'This VA is marked ineligible in the ATS'
+    );
+  }
 
-  await assertCanAssign(input.candidateId, input.clientId);
+  const { applicationId } = await assertCanAssign(
+    input.candidateId,
+    input.clientId
+  );
   await assertValidAccountManager(input.accountManagerId);
   if (input.endDate && new Date(input.endDate) < new Date(input.startDate)) {
     throw new AppError(
@@ -201,6 +230,7 @@ export const createAssignment = async (
   const assignment = await Assignment.create({
     candidateId: new mongoose.Types.ObjectId(input.candidateId),
     clientId: new mongoose.Types.ObjectId(input.clientId),
+    applicationId,
     serviceType: input.serviceType,
     weeklyHours: input.weeklyHours ?? 40,
     status: input.status ?? 'active',
@@ -210,45 +240,6 @@ export const createAssignment = async (
     notes: input.notes ?? null,
     createdBy: new mongoose.Types.ObjectId(createdBy),
   });
-
-  // The assignment is saved, so a CRM provisioning problem must not fail the
-  // request (a retry would create a duplicate); it is logged instead.
-  try {
-    const primaryContact = client.contacts.find(
-      (c: { isPrimary: boolean }) => c.isPrimary
-    );
-    const clientEmail = primaryContact?.email ?? client.email;
-    if (clientEmail) {
-      const firstName =
-        primaryContact?.name?.trim().split(' ')[0] || client.companyName;
-      const lastName = primaryContact?.name?.split(' ').slice(1).join(' ') ?? '';
-
-      const { inviteToken } = await userService.provisionClient(
-        String(client._id),
-        firstName,
-        lastName,
-        clientEmail,
-        createdBy
-      );
-
-      if (inviteToken !== null) {
-        userService
-          .sendTeamMemberInvite({
-            email: clientEmail,
-            firstName,
-            inviteToken,
-            invitedByName: 'CRM System',
-            // A client works in the CRM, so the invite must open the CRM page.
-            inviteUrl: `${env.CRM_FRONTEND_URL}/accept-invitation?token=${inviteToken}`,
-          })
-          .catch(err => {
-            console.error('Failed to send client invite email:', err);
-          });
-      }
-    }
-  } catch (err) {
-    console.error('Failed to provision CRM access for client:', err);
-  }
 
   createAssignmentReminders(
     assignment._id.toString(),

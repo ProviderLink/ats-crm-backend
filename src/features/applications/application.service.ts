@@ -12,8 +12,15 @@ import Candidate from '../candidates/candidate.model';
 import * as candidateService from '../candidates/candidate.service';
 import type { ICandidate } from '../candidates/candidate.types';
 import DispositionReason from '../disposition-reasons/dispositionReason.model';
+import logger from '../../shared/utils/logger';
 import { cancelUpcomingInterviews } from '../interviews/interview.service';
 import Job from '../jobs/job.model';
+import { closeCrmForVa } from '../users/crmExit';
+import {
+  createAssignmentForHire,
+  syncAssignmentWithHire,
+  type HireRecord,
+} from '../assignments/hireAssignment';
 import Application from './application.model';
 import { formatHireDay, hireDayProblem, parseHireDay } from './hireDate';
 import {
@@ -668,7 +675,8 @@ export const moveToTalentPool = async (
  *
  * The hire record is kept as history. Any other job they are still being
  * considered for is closed first, so a failure part way leaves them eligible
- * and the action can simply be run again. Their CRM login is not touched.
+ * and the action can simply be run again. For the same reason the CRM is
+ * closed for them (login off, assignments ended) before they are moved.
  */
 export const markHiredIneligible = async (
   candidateId: string,
@@ -724,6 +732,8 @@ export const markHiredIneligible = async (
       reason: reason.label,
     });
   }
+
+  await closeCrmForVa(candidateId, performedBy);
 
   candidate.eligibilityStatus = 'permanently_ineligible';
   candidate.permanentlyIneligibleAt = new Date();
@@ -838,6 +848,18 @@ export const hireApplication = async (
 
   // CRM access is no longer given on hire: an admin gives it from the hired
   // VA with "Give CRM Portal Access", choosing the work or personal email.
+  // The assignment linking them to the client is made now, without any email.
+  // The hire is saved, so a problem here is logged and never fails it.
+  try {
+    const result = await createAssignmentForHire(application, input.hiredBy);
+    if ('skipped' in result) {
+      logger.info(`No CRM assignment for hire ${id}: ${result.skipped}`);
+    }
+  } catch (error) {
+    logger.error(`Failed to create the CRM assignment for hire ${id}`, {
+      error: (error as Error).message,
+    });
+  }
 
   createLog({
     action: 'hired',
@@ -857,6 +879,31 @@ export const hireApplication = async (
   await cancelUpcomingInterviews(id, input.hiredBy);
   return result;
 };
+
+/** The hire as it was before an edit. */
+const hireSnapshot = (a: HireRecord): HireRecord => ({
+  _id: a._id,
+  candidateId: a.candidateId,
+  clientId: a.clientId,
+  jobId: a.jobId,
+  hiredAt: a.hiredAt,
+  createdAt: a.createdAt,
+  officeHours: a.officeHours,
+});
+
+/** The hire edit is saved, so a CRM problem is logged and never fails it. */
+async function carryHireChangeToCrm(
+  before: HireRecord,
+  after: HireRecord
+): Promise<void> {
+  try {
+    await syncAssignmentWithHire(before, after);
+  } catch (error) {
+    logger.error(`Failed to update the CRM assignment of hire ${after._id}`, {
+      error: (error as Error).message,
+    });
+  }
+}
 
 /**
  * Corrects the day a VA was hired for this job (e.g. a hire recorded on the
@@ -890,9 +937,11 @@ export const updateHireDate = async (
     return application.toSafeObject();
   }
 
+  const previous = hireSnapshot(application);
   application.hiredAt = hiredAt;
   application.updatedBy = new mongoose.Types.ObjectId(updatedBy);
   await application.save();
+  await carryHireChangeToCrm(previous, application);
 
   const job = await Job.findById(application.jobId).select('title');
   createLog({
@@ -939,6 +988,7 @@ export const updateWorkSchedule = async (
   }
 
   const changes: string[] = [];
+  const previous = hireSnapshot(application);
 
   if (input.employmentType !== undefined) {
     const before = (application.employmentType ?? null) as EmploymentType | null;
@@ -974,6 +1024,7 @@ export const updateWorkSchedule = async (
 
   application.updatedBy = new mongoose.Types.ObjectId(updatedBy);
   await application.save();
+  await carryHireChangeToCrm(previous, application);
 
   const job = await Job.findById(application.jobId).select('title');
   createLog({

@@ -12,6 +12,8 @@ import logger from '../../shared/utils/logger';
 import { createLog } from '../activity-logs/activityLog.service';
 import { upsertVaProfile } from '../va-profiles/vaProfile.service';
 import Assignment from '../assignments/assignment.model';
+import Client from '../clients/client.model';
+import { clientLoginProblem } from './clientLogin';
 import User from './user.model';
 import type {
   AppAccess,
@@ -456,6 +458,9 @@ export const updateUser = async (
     // stays valid for its full lifetime.
     user.refreshTokenAts = null;
     user.refreshTokenCrm = null;
+    // An unused invite would turn the account back on.
+    user.inviteToken = null;
+    user.inviteTokenExpires = null;
     endSessions = true;
   }
 
@@ -693,6 +698,12 @@ export const provisionClient = async (
 ): Promise<{ user: SafeUser; inviteToken: string | null }> => {
   const existing = await User.findOne({ email: email.toLowerCase() });
   if (existing) {
+    const linkedClientExists = existing.clientRef
+      ? !!(await Client.exists({ _id: existing.clientRef }))
+      : false;
+    const problem = clientLoginProblem(existing, clientId, linkedClientExists);
+    if (problem) throw new AppError(409, 'EMAIL_IN_USE', problem);
+
     // If the user was previously deactivated / CRM revoked, re-activate and re-invite
     if (
       !existing.isActive ||
@@ -779,6 +790,10 @@ export const revokeCrmAccess = async (
   user.isActive = false;
   user.refreshTokenAts = null;
   user.refreshTokenCrm = null;
+  // Accepting an invite turns an account on, so an unused one must not outlive
+  // the access it was sent for.
+  user.inviteToken = null;
+  user.inviteTokenExpires = null;
   user.markModified('appAccess');
   bumpTokenVersion(user);
   await user.save();

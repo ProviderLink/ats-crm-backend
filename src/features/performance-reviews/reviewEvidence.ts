@@ -3,6 +3,8 @@ import { countWorkingDays } from '../../shared/utils/companyDay';
 import { getCompanyTimezone } from '../../shared/utils/companyTimezone';
 import { formatDateKey } from '../../shared/utils/timezone';
 import Assignment from '../assignments/assignment.model';
+import { reportsDueFrom } from '../assignments/eodStart';
+import { loadDaysOff } from '../days-off/daysOff';
 import Scorecard from '../scorecards/scorecard.model';
 import { hasBlocker, loadWorkActivity } from '../scorecards/workActivity';
 import { getSettings } from '../settings/settings.service';
@@ -43,7 +45,7 @@ export async function buildReviewEvidence(input: {
   const today = formatDateKey(new Date(), timezone);
   const assignmentIds = assignments.map(a => a._id as mongoose.Types.ObjectId);
 
-  const [activity, scorecards, settings] = await Promise.all([
+  const [activity, scorecards, settings, daysOff] = await Promise.all([
     loadWorkActivity(assignmentIds, fromKey, toKey),
     Scorecard.find({
       assignmentId: { $in: assignmentIds },
@@ -53,20 +55,24 @@ export async function buildReviewEvidence(input: {
       },
     }).sort({ weekStart: 1 }),
     getSettings(),
+    loadDaysOff(fromKey, toKey),
   ]);
 
   let reportsDue = 0;
   for (const assignment of assignments) {
     if (assignment.status === 'on_hold') continue;
-    const from = [fromKey, formatDateKey(assignment.startDate, timezone)].reduce(
-      (a, b) => (a > b ? a : b)
-    );
+    const from = [
+      fromKey,
+      reportsDueFrom(formatDateKey(assignment.startDate, timezone)),
+    ].reduce((a, b) => (a > b ? a : b));
     const to = [
       toKey,
       today,
       ...(assignment.endDate ? [formatDateKey(assignment.endDate, timezone)] : []),
     ].reduce((a, b) => (a < b ? a : b));
-    reportsDue += countWorkingDays(from, to);
+    reportsDue += countWorkingDays(from, to, day =>
+      daysOff.isOff(assignment, day)
+    );
   }
 
   const eods = [...activity.eods].sort((a, b) =>

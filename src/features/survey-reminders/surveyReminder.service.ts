@@ -94,12 +94,17 @@ export const createSurveyReminder = async (
   return surveyReminder.toSafeObject();
 };
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 export const createAssignmentReminders = async (
   assignmentId: string,
   startDate: Date,
-  accountManagerId: string
+  accountManagerId: string,
+  /** Leave out check-ins that were due more than a day ago. */
+  { skipPast = false }: { skipPast?: boolean } = {}
 ): Promise<void> => {
   // Spec: 3-day, 1-week, 30-day, monthly (60-day) check-in schedule
+  const cutoff = Date.now() - DAY_MS;
   const reminders = [
     { days: 3, type: '3_day' },
     { days: 7, type: '1_week' },
@@ -109,13 +114,12 @@ export const createAssignmentReminders = async (
     relatedType: 'assignment',
     relatedId: new mongoose.Types.ObjectId(assignmentId),
     surveyType: type,
-    dueDate: new Date(startDate.getTime() + days * 24 * 60 * 60 * 1000),
+    dueDate: new Date(startDate.getTime() + days * DAY_MS),
     assignedTo: new mongoose.Types.ObjectId(accountManagerId),
-  }));
-  await SurveyReminder.insertMany(reminders);
+  })).filter(r => !skipPast || r.dueDate.getTime() > cutoff);
+  if (reminders.length > 0) await SurveyReminder.insertMany(reminders);
 };
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const MONTHLY_DAYS = 30;
 /** Day 60 is the last check-in created with the assignment. */
 const FIRST_RECURRING_PERIOD = 3;

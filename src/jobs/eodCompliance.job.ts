@@ -1,8 +1,13 @@
 import os from 'os';
 import { createLog } from '../features/activity-logs/activityLog.service';
 import Assignment from '../features/assignments/assignment.model';
-import { getVaActiveEmail } from '../features/users/vaEmail.service';
+import {
+  EOD_REMINDER_HOUR,
+  eodReportingStarted,
+} from '../features/assignments/eodStart';
+import { getVaActiveEmail, vaCanSignIn } from '../features/users/vaEmail.service';
 import Candidate from '../features/candidates/candidate.model';
+import { loadDaysOff } from '../features/days-off/daysOff';
 import { createEodReminder } from '../features/eod-reminders/eodReminder.service';
 import EodSubmission from '../features/eod-submissions/eodSubmission.model';
 import { isWorkingDayKey, resolveCompanyDay } from '../shared/utils/companyDay';
@@ -15,10 +20,9 @@ const JOB_NAME = 'eod-compliance';
 const INSTANCE_ID = `${os.hostname()}-${process.pid}`;
 
 /** EOD compliance runs at 5:00 PM company time. */
-const EOD_HOUR = 17;
 const EOD_MINUTE = 0;
 
-async function runEodComplianceCheck(): Promise<void> {
+export async function runEodComplianceCheck(): Promise<void> {
   try {
     // Resolve "today" as the company's business day, using exactly the same
     // helper the EOD API uses. The two can no longer disagree, which is what
@@ -37,13 +41,23 @@ async function runEodComplianceCheck(): Promise<void> {
       return;
     }
 
+    if (!eodReportingStarted(companyDay.dateKey)) {
+      logger.info('EOD compliance check skipped: EOD reporting has not started');
+      return;
+    }
+
     // Only assignments that have started owe a report today.
     const assignments = await Assignment.find({
       status: 'active',
       startDate: { $lt: companyDay.end },
     });
 
+    const daysOff = await loadDaysOff(companyDay.dateKey, companyDay.dateKey);
+
     for (const assignment of assignments) {
+      // A client holiday, or the VA is on leave or excused.
+      if (daysOff.isOff(assignment, companyDay.dateKey)) continue;
+
       const eodExists = await EodSubmission.findOne({
         assignmentId: assignment._id,
         dateKey: companyDay.dateKey,
@@ -53,6 +67,9 @@ async function runEodComplianceCheck(): Promise<void> {
 
       const candidate = await Candidate.findById(assignment.candidateId);
       if (!candidate) continue;
+      // Someone who cannot sign in cannot submit; the account manager still
+      // sees the report as missing.
+      if (!(await vaCanSignIn(String(candidate._id)))) continue;
 
       // Work email or CRM login when set, else personal (see pickVaActiveEmail).
       const vaEmail = await getVaActiveEmail(candidate);
@@ -98,7 +115,7 @@ async function runEodComplianceCheck(): Promise<void> {
 }
 
 export function scheduleEodComplianceJob(): void {
-  scheduleDailyInCompanyTimezone(JOB_NAME, EOD_HOUR, EOD_MINUTE, async () => {
+  scheduleDailyInCompanyTimezone(JOB_NAME, EOD_REMINDER_HOUR, EOD_MINUTE, async () => {
     const locked = await acquireLock(JOB_NAME, INSTANCE_ID);
     if (!locked) {
       logger.debug(

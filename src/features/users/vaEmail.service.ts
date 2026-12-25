@@ -62,6 +62,19 @@ export function findVaLogin(candidateId: string) {
   });
 }
 
+/** Whether the VA has accepted their invite and can sign in to the CRM now. */
+export async function vaCanSignIn(candidateId: string): Promise<boolean> {
+  const login = await findVaLogin(candidateId).select(
+    'isActive emailVerified appAccess'
+  );
+  return (
+    !!login &&
+    login.isActive &&
+    login.emailVerified &&
+    (login.appAccess as string[]).includes('crm')
+  );
+}
+
 /** Where to email a VA now (see `pickVaActiveEmail`). */
 export async function getVaActiveEmail(
   candidate: Pick<ICandidateDocument, '_id' | 'email' | 'workEmail'>
@@ -311,4 +324,33 @@ function notifyLoginEmailChanged(
       logger.error('Failed to send login email change notice', { err, to })
     );
   }
+}
+
+/**
+ * Copies a VA's name, just edited in the ATS, to their CRM login, so they see
+ * it themselves and in emails about their account. Running it again changes
+ * nothing.
+ */
+export async function syncVaLoginName(
+  candidate: Pick<ICandidateDocument, '_id' | 'firstName' | 'lastName'>,
+  updatedBy: string | null
+): Promise<void> {
+  const login = await findVaLogin(String(candidate._id));
+  if (!login) return;
+
+  const before = `${login.firstName} ${login.lastName}`.trim();
+  const after = `${candidate.firstName} ${candidate.lastName}`.trim();
+  if (before === after) return;
+  login.firstName = candidate.firstName;
+  login.lastName = candidate.lastName;
+  await login.save();
+
+  createLog({
+    action: 'updated',
+    resourceType: 'user',
+    resourceId: String(login._id),
+    metadata: { changes: [`Name changed from "${before}" to "${after}"`] },
+    performedBy: updatedBy,
+  });
+  safeEmitToAts('team', 'user:updated', login.toSafeObject());
 }

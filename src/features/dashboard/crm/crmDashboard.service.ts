@@ -4,6 +4,8 @@ import {
   resolveCompanyDay,
 } from '../../../shared/utils/companyDay';
 import Assignment from '../../assignments/assignment.model';
+import { eodReportingStarted } from '../../assignments/eodStart';
+import { loadDaysOff } from '../../days-off/daysOff';
 import Candidate from '../../candidates/candidate.model';
 import Client from '../../clients/client.model';
 import EodSubmission from '../../eod-submissions/eodSubmission.model';
@@ -77,19 +79,22 @@ export const getDashboardStats = async (accountManagerId?: string) => {
         : {}),
     }),
     // A report is due from active assignments that have started, on working
-    // days only; at the weekend nobody is missing one.
-    isWorkingDayKey(companyTodayKey)
+    // days only; at the weekend and on days off nobody is missing one.
+    isWorkingDayKey(companyTodayKey) && eodReportingStarted(companyTodayKey)
       ? Assignment.find({
           ...assignmentBase,
           status: 'active',
           startDate: { $lt: companyDay.end },
         })
-          .select('_id')
+          .select('candidateId clientId')
           .lean()
       : Promise.resolve([]),
   ]);
 
-  const dueIds = dueAssignments.map(a => a._id);
+  const daysOff = await loadDaysOff(companyTodayKey, companyTodayKey);
+  const dueIds = dueAssignments
+    .filter(a => !daysOff.isOff(a, companyTodayKey))
+    .map(a => a._id);
   const filedIds =
     dueIds.length > 0
       ? await EodSubmission.distinct('assignmentId', {

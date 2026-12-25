@@ -30,6 +30,8 @@ const workEntrySchema = new Schema(
     entryTime: { type: String, required: true },
     taskCategory: { type: String, required: true },
     taskDescription: { type: String, required: true },
+    // Required for new entries by the route; older entries have none.
+    quantity: { type: Number, default: null },
     timeSpent: { type: Number, required: true },
     status: {
       type: String,

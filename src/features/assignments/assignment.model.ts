@@ -2,10 +2,11 @@ import mongoose, { Document, Schema, model } from 'mongoose'
 import type { IAssignment } from './assignment.types'
 
 export interface IAssignmentDocument
-  extends Omit<IAssignment, '_id' | 'candidateId' | 'clientId' | 'accountManagerId' | 'createdBy' | 'updatedBy'>,
+  extends Omit<IAssignment, '_id' | 'candidateId' | 'clientId' | 'applicationId' | 'accountManagerId' | 'createdBy' | 'updatedBy'>,
     Document {
   candidateId: mongoose.Types.ObjectId
   clientId: mongoose.Types.ObjectId
+  applicationId: mongoose.Types.ObjectId | null
   accountManagerId: mongoose.Types.ObjectId
   createdBy: mongoose.Types.ObjectId | null
   updatedBy: mongoose.Types.ObjectId | null
@@ -16,6 +17,8 @@ const assignmentSchema = new Schema(
   {
     candidateId: { type: Schema.Types.ObjectId, ref: 'Candidate', required: true },
     clientId: { type: Schema.Types.ObjectId, ref: 'Client', required: true },
+    // The ATS hire this came from; null on assignments made before it was kept.
+    applicationId: { type: Schema.Types.ObjectId, ref: 'Application', default: null },
     status: {
       type: String,
       enum: ['active', 'on_hold', 'ended'],
@@ -37,6 +40,7 @@ const assignmentSchema = new Schema(
 assignmentSchema.index({ candidateId: 1 })
 assignmentSchema.index({ clientId: 1 })
 assignmentSchema.index({ status: 1 })
+assignmentSchema.index({ applicationId: 1 })
 assignmentSchema.index({ candidateId: 1, clientId: 1 })
 assignmentSchema.index({ accountManagerId: 1 })
 assignmentSchema.index({ createdAt: -1 })
@@ -46,6 +50,7 @@ assignmentSchema.methods.toSafeObject = function (): IAssignment {
   raw['_id'] = String(raw['_id'])
   raw['candidateId'] = String(raw['candidateId'])
   raw['clientId'] = String(raw['clientId'])
+  raw['applicationId'] = raw['applicationId'] ? String(raw['applicationId']) : null
   raw['accountManagerId'] = String(raw['accountManagerId'])
   raw['createdBy'] = raw['createdBy'] ? String(raw['createdBy']) : null
   raw['updatedBy'] = raw['updatedBy'] ? String(raw['updatedBy']) : null

@@ -12,6 +12,8 @@ import Application from '../applications/application.model';
 import Assignment from '../assignments/assignment.model';
 import DispositionReason from '../disposition-reasons/dispositionReason.model';
 import Email from '../emails/email.model';
+import { closeCrmForVa } from '../users/crmExit';
+import { syncVaLoginName } from '../users/vaEmail.service';
 import EodReminder from '../eod-reminders/eodReminder.model';
 import EodSubmission from '../eod-submissions/eodSubmission.model';
 import InterviewScorecard from '../interview-scorecards/interview-scorecard.model';
@@ -659,6 +661,12 @@ export const updateCandidate = async (
 
   const result = candidate.toSafeObject();
   emitToAts('candidates', 'candidate:updated', result);
+
+  // Runs even when nothing changed above, so saving again after a failure here
+  // still brings the CRM login up to date.
+  if (input.firstName !== undefined || input.lastName !== undefined) {
+    await syncVaLoginName(candidate, updatedBy);
+  }
   return result;
 };
 
@@ -943,6 +951,7 @@ export const rejectCandidate = async (
   }
 
   if (destination === 'permanently_ineligible') {
+    await closeCrmForVa(id, performedBy);
     candidate.eligibilityStatus = 'permanently_ineligible';
     candidate.permanentlyIneligibleAt = now;
     candidate.permanentlyIneligibleBy = performedById;
@@ -1235,6 +1244,11 @@ export const updateCandidateEligibility = async (
   const candidate = await Candidate.findById(id);
   if (!candidate)
     throw new AppError(404, 'CANDIDATE_NOT_FOUND', 'Candidate not found');
+
+  // First, so a failure leaves them as they were and it can be run again.
+  if (eligibilityStatus === 'permanently_ineligible') {
+    await closeCrmForVa(id, performedBy ?? null);
+  }
 
   const previousStatus = candidate.eligibilityStatus;
   candidate.eligibilityStatus = eligibilityStatus;

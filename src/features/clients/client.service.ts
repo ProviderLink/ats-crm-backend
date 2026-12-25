@@ -5,6 +5,7 @@ import { emitToAts } from '../../sockets';
 import { createLog } from '../activity-logs/activityLog.service';
 import Assignment from '../assignments/assignment.model';
 import Job from '../jobs/job.model';
+import { closeCrmForClient } from '../users/crmExit';
 import User from '../users/user.model';
 import { disconnectUser } from '../../sockets/presence';
 import { BUMP_TOKEN_VERSION } from '../../shared/utils/sessionRevocation';
@@ -104,6 +105,15 @@ export const updateClient = async (
 ): Promise<IClient> => {
   const client = await Client.findById(id);
   if (!client) throw new AppError(404, 'CLIENT_NOT_FOUND', 'Client not found');
+
+  // First, so a failure leaves the client as it was and it can be run again.
+  if (
+    input.status !== undefined &&
+    input.status !== 'active' &&
+    client.status === 'active'
+  ) {
+    await closeCrmForClient(id, updatedBy ?? null);
+  }
 
   const changes: string[] = [];
 

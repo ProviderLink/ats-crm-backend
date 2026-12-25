@@ -48,6 +48,7 @@ const updateSettingsSchema = z.object({
       templateId: z.string().nullable().optional(),
     })
     .optional(),
+  eodClientEmail: z.object({ enabled: z.boolean().optional() }).optional(),
 });
 
 router.use(authenticate);

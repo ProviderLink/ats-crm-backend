@@ -1,8 +1,10 @@
 import os from 'os';
 import { env } from '../config/env';
 import Assignment from '../features/assignments/assignment.model';
+import { reportsDueFrom } from '../features/assignments/eodStart';
 import Candidate from '../features/candidates/candidate.model';
 import Client from '../features/clients/client.model';
+import { loadDaysOff } from '../features/days-off/daysOff';
 import EodSubmission from '../features/eod-submissions/eodSubmission.model';
 import { hasBlocker } from '../features/scorecards/workActivity';
 import SurveyReminder from '../features/survey-reminders/surveyReminder.model';
@@ -48,26 +50,34 @@ export interface DigestContent {
 const esc = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-const previousWorkingDay = (dayKey: string): string => {
+const previousWorkingDay = (
+  dayKey: string,
+  isOff: (dayKey: string) => boolean = () => false
+): string => {
   let day = addDaysToDateKey(dayKey, -1);
-  while (!isWorkingDayKey(day)) day = addDaysToDateKey(day, -1);
+  // The bound only guards against endless days off.
+  for (let i = 0; i < 400 && (!isWorkingDayKey(day) || isOff(day)); i++)
+    day = addDaysToDateKey(day, -1);
   return day;
 };
 
 /**
  * Reports missed in a row, counting back from `fromDay` to the assignment's
- * start and stopping at the first working day with a report.
+ * start and stopping at the first working day with a report. Days off are
+ * passed over, and when `fromDay` is one, nothing new was missed.
  */
 export function countMissedInARow(
   fromDay: string,
   startKey: string,
-  filedDays: Set<string>
+  filedDays: Set<string>,
+  isOff: (dayKey: string) => boolean = () => false
 ): number {
+  if (isOff(fromDay)) return 0;
   let missed = 0;
   let day = fromDay;
   while (missed < MAX_MISSED_DAYS && day >= startKey && !filedDays.has(day)) {
     missed++;
-    day = previousWorkingDay(day);
+    day = previousWorkingDay(day, isOff);
   }
   return missed;
 }
@@ -129,7 +139,12 @@ export async function runAmDigest(): Promise<void> {
   const companyDay = await resolveCompanyDay();
   const { dateKey: today, timezone } = companyDay;
   if (!isWorkingDayKey(today)) return;
-  const reportDay = previousWorkingDay(today);
+  // Weekends included, so this comfortably covers MAX_MISSED_DAYS.
+  const historyFrom = addDaysToDateKey(today, -(MAX_MISSED_DAYS * 2));
+  const daysOff = await loadDaysOff(historyFrom, today);
+  // A holiday for every client is like a weekend: no email, no reports due.
+  if (daysOff.isOffForAll(today)) return;
+  const reportDay = previousWorkingDay(today, daysOff.isOffForAll);
 
   const assignments = await Assignment.find({
     status: 'active',
@@ -151,8 +166,7 @@ export async function runAmDigest(): Promise<void> {
     }).select('firstName email'),
     EodSubmission.find({
       assignmentId: { $in: assignmentIds },
-      // Weekends included, so this comfortably covers MAX_MISSED_DAYS.
-      dateKey: { $gte: addDaysToDateKey(today, -(MAX_MISSED_DAYS * 2)) },
+      dateKey: { $gte: historyFrom },
     }).select('assignmentId dateKey blockers'),
     SurveyReminder.find({
       relatedType: 'assignment',
@@ -195,10 +209,15 @@ export async function runAmDigest(): Promise<void> {
         clientName.get(String(assignment.clientId)) ?? 'client'
       })`;
 
+      const dueFrom = reportsDueFrom(
+        formatDateKey(assignment.startDate, timezone)
+      );
       const days = countMissedInARow(
         reportDay,
-        formatDateKey(assignment.startDate, timezone),
-        filed.get(id) ?? new Set()
+        // Reports before `historyFrom` were not loaded, so are not judged.
+        dueFrom > historyFrom ? dueFrom : historyFrom,
+        filed.get(id) ?? new Set(),
+        day => daysOff.isOff(assignment, day)
       );
       if (days > 0) missed.push({ who, days });
       if (blocked.has(id)) blockers.push(who);

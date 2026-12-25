@@ -136,13 +136,20 @@ export function isWorkingDayKey(dateKey: string): boolean {
   return weekday >= 1 && weekday <= 5;
 }
 
-/** Working days from `fromKey` through `toKey`, both inclusive; 0 if the range is empty. */
-export function countWorkingDays(fromKey: string, toKey: string): number {
+/**
+ * Working days from `fromKey` through `toKey`, both inclusive, leaving out days
+ * off; 0 if the range is empty.
+ */
+export function countWorkingDays(
+  fromKey: string,
+  toKey: string,
+  isOff: (dayKey: string) => boolean = () => false
+): number {
   let count = 0;
   let day = fromKey;
   // The bound only guards against a malformed key looping forever.
   for (let i = 0; i < 400 && day <= toKey; i++) {
-    if (isWorkingDayKey(day)) count++;
+    if (isWorkingDayKey(day) && !isOff(day)) count++;
     day = addDaysToDateKey(day, 1);
   }
   return count;

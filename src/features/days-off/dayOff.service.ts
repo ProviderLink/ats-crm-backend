@@ -22,7 +22,7 @@ export interface DayOffInput {
   to: string;
   clientIds?: string[];
   candidateId?: string | null;
-  note?: string;
+  note: string;
 }
 
 interface Named {
@@ -160,7 +160,7 @@ async function toRecord(input: DayOffInput) {
     to: input.to,
     clientIds: clientIds.map(id => new mongoose.Types.ObjectId(id)),
     candidateId: candidateId ? new mongoose.Types.ObjectId(candidateId) : null,
-    note: input.note ?? '',
+    note: input.note,
   };
 }
 

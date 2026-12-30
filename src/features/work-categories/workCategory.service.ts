@@ -2,6 +2,7 @@ import AppError from '../../shared/utils/AppError';
 import { assertOwnsCandidate, type CrmActor } from '../../shared/utils/crmScope';
 import { createLog } from '../activity-logs/activityLog.service';
 import Assignment from '../assignments/assignment.model';
+import Client from '../clients/client.model';
 import Job from '../jobs/job.model';
 import WorkEntry from '../work-entries/workEntry.model';
 import WorkCategory, { type IWorkCategoryDocument } from './workCategory.model';
@@ -75,27 +76,65 @@ function uniqueRoles(roles: string[]): Map<string, string> {
   return new Map([...byKey].sort((a, b) => a[1].localeCompare(b[1])));
 }
 
+/** A role, and a client that has it. */
+interface RoleAtClient {
+  role: string;
+  clientId: unknown;
+}
+
+/** The names of the clients that have each role, by `roleKey`. */
+async function clientNamesByRole(
+  uses: RoleAtClient[]
+): Promise<Map<string, string[]>> {
+  const clients = await Client.find({
+    _id: { $in: [...new Set(uses.map(u => String(u.clientId)))] },
+  }).select('companyName');
+  const nameOf = new Map(clients.map(c => [String(c._id), c.companyName]));
+  const byRole = new Map<string, Set<string>>();
+  for (const { role, clientId } of uses) {
+    const name = nameOf.get(String(clientId));
+    if (!name) continue;
+    const key = roleKey(role);
+    byRole.set(key, (byRole.get(key) ?? new Set()).add(name));
+  }
+  return new Map(
+    [...byRole].map(([key, names]) => [
+      key,
+      [...names].sort((a, b) => a.localeCompare(b)),
+    ])
+  );
+}
+
 /**
  * The categories, and the roles they can be limited to: those of open
- * assignments and open jobs, plus any already chosen.
+ * assignments and open jobs, plus any already chosen. `roleClients` has the
+ * clients of each listed role, so similar job titles can be told apart.
  */
 export async function listWorkCategories(): Promise<{
   categories: WorkCategoryView[];
   roles: string[];
+  roleClients: Record<string, string[]>;
 }> {
   const [categories, assigned, hiring] = await Promise.all([
     allCategories(),
-    Assignment.distinct('serviceType', {
-      status: { $in: ['active', 'on_hold'] },
-    }),
-    Job.distinct('title', { status: 'open' }),
+    Assignment.find({ status: { $in: ['active', 'on_hold'] } }).select(
+      'serviceType clientId'
+    ),
+    Job.find({ status: 'open' }).select('title clientId'),
   ]);
-  const roles = uniqueRoles([
-    ...(assigned as string[]),
+  const uses: RoleAtClient[] = [
+    ...assigned.map(a => ({ role: a.serviceType, clientId: a.clientId })),
     // Cut as the assignment's role is when someone is hired on the job.
-    ...(hiring as string[]).map(t => t.trim().slice(0, 100)),
+    ...hiring.map(j => ({
+      role: j.title.trim().slice(0, 100),
+      clientId: j.clientId,
+    })),
+  ];
+  const roles = uniqueRoles([
+    ...uses.map(u => u.role),
     ...categories.flatMap(c => c.roles),
   ]);
+  const clientNames = await clientNamesByRole(uses);
   return {
     categories: categories.map(c => ({
       _id: String(c._id),
@@ -103,6 +142,9 @@ export async function listWorkCategories(): Promise<{
       roles: c.roles.map(r => roles.get(roleKey(r)) ?? r),
     })),
     roles: [...roles.values()],
+    roleClients: Object.fromEntries(
+      [...roles].map(([key, role]) => [role, clientNames.get(key) ?? []])
+    ),
   };
 }
 

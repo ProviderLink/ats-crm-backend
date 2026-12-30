@@ -17,6 +17,7 @@ for (const key of [
 const mongoose = require('mongoose');
 const activityLog = require('../activity-logs/activityLog.model').default;
 const Assignment = require('../assignments/assignment.model').default;
+const Client = require('../clients/client.model').default;
 const Job = require('../jobs/job.model').default;
 const WorkEntry = require('../work-entries/workEntry.model').default;
 const WorkCategory = require('./workCategory.model').default;
@@ -123,9 +124,37 @@ describe('work categories per role', () => {
 describe('managing work categories', () => {
   it('lists each role once however it was typed', async () => {
     withCategories([{ name: 'Verification', roles: ['Medical Scribe -  VA'] }]);
-    mock.method(Assignment, 'distinct', async () => ['Medical Scribe- VA']);
-    mock.method(Job, 'distinct', async () => ['medical scribe – va', 'Biller']);
-    const { categories, roles } = await service.listWorkCategories();
+    const [podiatry, dental] = [id(), id()];
+    const found = (rows: unknown[]) => () => ({ select: async () => rows });
+    mock.method(
+      Assignment,
+      'find',
+      found([{ serviceType: 'Medical Scribe- VA', clientId: podiatry }])
+    );
+    mock.method(
+      Job,
+      'find',
+      found([
+        { title: 'medical scribe – va', clientId: dental },
+        { title: 'medical scribe – va', clientId: podiatry },
+        { title: 'Biller', clientId: id() },
+      ])
+    );
+    mock.method(
+      Client,
+      'find',
+      found([
+        { _id: podiatry, companyName: 'Podiatry' },
+        { _id: dental, companyName: 'Dental' },
+      ])
+    );
+    const { categories, roles, roleClients } =
+      await service.listWorkCategories();
+    // Every client with the role, once; a deleted client is left out.
+    assert.deepEqual(roleClients, {
+      Biller: [],
+      'Medical Scribe- VA': ['Dental', 'Podiatry'],
+    });
     assert.deepEqual(roles, ['Biller', 'Medical Scribe- VA']);
     // Shown with the listed spelling, so the right box is ticked.
     assert.deepEqual(categories[0].roles, ['Medical Scribe- VA']);

@@ -28,7 +28,7 @@ export const dayOffSchema = z
     clientIds: z.array(objectId).max(500).optional(),
     /** Leave and excused days. */
     candidateId: objectId.nullable().optional(),
-    note: z.string().trim().max(200).optional(),
+    note: z.string().trim().min(1, 'Note is required').max(200),
   })
   .refine(inOrder(365), {
     message: 'The last day must be on or after the first, within a year',

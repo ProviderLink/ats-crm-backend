@@ -152,8 +152,16 @@ describe('days off', () => {
     assert.equal(countMissedInARow('2027-01-12', from, filed, isOff), 0);
   });
 
+  it('must have a note', () => {
+    const day = { type: 'holiday', from: '2027-01-01', to: '2027-01-01' };
+    for (const note of [undefined, '', '  '])
+      assert.equal(dayOffSchema.safeParse({ ...day, note }).success, false);
+    assert.equal(dayOffSchema.safeParse({ ...day, note: 'New Year' }).success, true);
+  });
+
   it('must have an order, a VA when it is for one, and a sane length', () => {
-    const ok = (b: unknown) => dayOffSchema.safeParse(b).success;
+    const ok = (b: object) =>
+      dayOffSchema.safeParse({ note: 'Approved', ...b }).success;
     const day = { from: '2027-01-01', to: '2027-01-01' };
     assert.equal(ok({ type: 'holiday', ...day }), true);
     assert.equal(ok({ type: 'leave', ...day }), false);

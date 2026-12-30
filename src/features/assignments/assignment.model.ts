@@ -2,12 +2,15 @@ import mongoose, { Document, Schema, model } from 'mongoose'
 import type { IAssignment } from './assignment.types'
 
 export interface IAssignmentDocument
-  extends Omit<IAssignment, '_id' | 'candidateId' | 'clientId' | 'applicationId' | 'accountManagerId' | 'createdBy' | 'updatedBy'>,
+  extends Omit<IAssignment, '_id' | 'candidateId' | 'clientId' | 'applicationId' | 'accountManagerId' | 'roleTypeId' | 'extraCategoryIds' | 'hiddenCategoryIds' | 'createdBy' | 'updatedBy'>,
     Document {
   candidateId: mongoose.Types.ObjectId
   clientId: mongoose.Types.ObjectId
   applicationId: mongoose.Types.ObjectId | null
   accountManagerId: mongoose.Types.ObjectId
+  roleTypeId: mongoose.Types.ObjectId | null
+  extraCategoryIds: mongoose.Types.ObjectId[]
+  hiddenCategoryIds: mongoose.Types.ObjectId[]
   createdBy: mongoose.Types.ObjectId | null
   updatedBy: mongoose.Types.ObjectId | null
   toSafeObject(): IAssignment
@@ -25,6 +28,11 @@ const assignmentSchema = new Schema(
       default: 'active',
     },
     serviceType: { type: String, required: true },
+    // The type of VA: decides the work categories, with the ones added and
+    // hidden for this assignment only.
+    roleTypeId: { type: Schema.Types.ObjectId, ref: 'RoleType', default: null },
+    extraCategoryIds: { type: [{ type: Schema.Types.ObjectId, ref: 'WorkCategory' }], default: [] },
+    hiddenCategoryIds: { type: [{ type: Schema.Types.ObjectId, ref: 'WorkCategory' }], default: [] },
     // Contracted hours per week; scorecards measure hours against this.
     weeklyHours: { type: Number, default: 40, min: 1, max: 60 },
     startDate: { type: Date, required: true },
@@ -52,6 +60,9 @@ assignmentSchema.methods.toSafeObject = function (): IAssignment {
   raw['clientId'] = String(raw['clientId'])
   raw['applicationId'] = raw['applicationId'] ? String(raw['applicationId']) : null
   raw['accountManagerId'] = String(raw['accountManagerId'])
+  raw['roleTypeId'] = raw['roleTypeId'] ? String(raw['roleTypeId']) : null
+  raw['extraCategoryIds'] = this.extraCategoryIds.map(String)
+  raw['hiddenCategoryIds'] = this.hiddenCategoryIds.map(String)
   raw['createdBy'] = raw['createdBy'] ? String(raw['createdBy']) : null
   raw['updatedBy'] = raw['updatedBy'] ? String(raw['updatedBy']) : null
   return raw as unknown as IAssignment

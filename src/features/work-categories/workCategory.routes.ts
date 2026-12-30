@@ -7,12 +7,24 @@ import {
 } from '../../shared/middleware/authorize';
 import { validate } from '../../shared/validators/common.validator';
 import * as controller from './workCategory.controller';
+import { CATEGORY_SCOPES } from './workCategory.model';
 
-/** `roles` empty means every role. */
-const workCategorySchema = z.object({
-  name: z.string().trim().min(1, 'Name is required').max(100),
-  roles: z.array(z.string().trim().min(1).max(100)).max(200),
-});
+const objectId = z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid id');
+const name = z.string().trim().min(1, 'Name is required').max(100);
+
+export const workCategorySchema = z
+  .object({
+    name,
+    scope: z.enum(CATEGORY_SCOPES),
+    /** For the scope `roles`. */
+    roleTypeIds: z.array(objectId).max(200).default([]),
+  })
+  .refine(c => c.scope !== 'roles' || c.roleTypeIds.length > 0, {
+    message: 'Choose at least one role type',
+    path: ['roleTypeIds'],
+  });
+
+const roleTypeSchema = z.object({ name });
 
 const router = Router();
 
@@ -23,6 +35,24 @@ router.get(
   '/for-assignment/:assignmentId',
   requireRoles('va'),
   controller.listForAssignment
+);
+
+router.post(
+  '/role-types',
+  requireRoles('admin'),
+  validate(roleTypeSchema),
+  controller.createRoleType
+);
+router.patch(
+  '/role-types/:id',
+  requireRoles('admin'),
+  validate(roleTypeSchema),
+  controller.updateRoleType
+);
+router.delete(
+  '/role-types/:id',
+  requireRoles('admin'),
+  controller.removeRoleType
 );
 
 router.get('/', requireRoles('admin'), controller.list);

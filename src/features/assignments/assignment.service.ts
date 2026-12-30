@@ -11,6 +11,7 @@ import {
   reassignCheckins,
 } from '../survey-reminders/surveyReminder.service';
 import User from '../users/user.model';
+import { assertSetupExists } from '../work-categories/workCategory.service';
 import Assignment from './assignment.model';
 import type {
   CreateAssignmentInput,
@@ -128,6 +129,10 @@ export const getAssignmentById = async (id: string): Promise<IAssignment> => {
   };
 };
 
+/** The same ids, in any order. */
+const sameIds = (a: unknown[], b: unknown[]): boolean =>
+  a.map(String).sort().join() === b.map(String).sort().join();
+
 /** The account manager must be an active CRM user who can manage assignments. */
 const assertValidAccountManager = async (id: string): Promise<void> => {
   const manager = await User.findById(id).select('roles isActive');
@@ -227,11 +232,16 @@ export const createAssignment = async (
     );
   }
 
+  await assertSetupExists(input);
+
   const assignment = await Assignment.create({
     candidateId: new mongoose.Types.ObjectId(input.candidateId),
     clientId: new mongoose.Types.ObjectId(input.clientId),
     applicationId,
     serviceType: input.serviceType,
+    roleTypeId: input.roleTypeId ?? null,
+    extraCategoryIds: input.extraCategoryIds ?? [],
+    hiddenCategoryIds: input.hiddenCategoryIds ?? [],
     weeklyHours: input.weeklyHours ?? 40,
     status: input.status ?? 'active',
     startDate: new Date(input.startDate),
@@ -304,6 +314,24 @@ export const updateAssignment = async (
     assignment.serviceType = input.serviceType;
   } else if (input.serviceType !== undefined) {
     assignment.serviceType = input.serviceType;
+  }
+  await assertSetupExists(input);
+  if (
+    input.roleTypeId !== undefined &&
+    input.roleTypeId !== (assignment.roleTypeId ? String(assignment.roleTypeId) : null)
+  ) {
+    changes.push('Role type changed');
+    assignment.set('roleTypeId', input.roleTypeId);
+  }
+  for (const field of ['extraCategoryIds', 'hiddenCategoryIds'] as const) {
+    const next = input[field];
+    if (!next || sameIds(next, assignment[field])) continue;
+    changes.push(
+      field === 'extraCategoryIds'
+        ? 'Extra work categories changed'
+        : 'Hidden work categories changed'
+    );
+    assignment.set(field, next);
   }
   if (
     input.weeklyHours !== undefined &&

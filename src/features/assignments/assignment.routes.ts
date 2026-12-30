@@ -8,10 +8,20 @@ import {
 import { validate } from '../../shared/validators/common.validator';
 import * as assignmentController from './assignment.controller';
 
+const objectId = z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid id');
+
+/** The type of VA, and the categories that differ for this client. */
+const categorySetup = {
+  roleTypeId: objectId.nullable().optional(),
+  extraCategoryIds: z.array(objectId).max(200).optional(),
+  hiddenCategoryIds: z.array(objectId).max(200).optional(),
+};
+
 const createAssignmentSchema = z.object({
   candidateId: z.string(),
   clientId: z.string(),
   serviceType: z.string().min(1).max(100),
+  ...categorySetup,
   weeklyHours: z.number().min(1).max(60).optional(),
   startDate: z.string().date(),
   endDate: z.string().date().optional().nullable(),
@@ -23,6 +33,7 @@ const createAssignmentSchema = z.object({
 
 const updateAssignmentSchema = z.object({
   serviceType: z.string().min(1).max(100).optional(),
+  ...categorySetup,
   weeklyHours: z.number().min(1).max(60).optional(),
   startDate: z.string().date().optional(),
   endDate: z.string().date().optional().nullable(),

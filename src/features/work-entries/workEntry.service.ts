@@ -10,7 +10,7 @@ import { createLog } from '../activity-logs/activityLog.service';
 import Assignment from '../assignments/assignment.model';
 import Candidate from '../candidates/candidate.model';
 import Client from '../clients/client.model';
-import { assertCategoryForRole } from '../work-categories/workCategory.service';
+import { assertCategoryForSetup } from '../work-categories/workCategory.service';
 import WorkEntry from './workEntry.model';
 import type {
   CreateWorkEntryInput,
@@ -155,7 +155,7 @@ export const createWorkEntry = async (
     );
   }
 
-  await assertCategoryForRole(input.taskCategory, assignment.serviceType);
+  await assertCategoryForSetup(input.taskCategory, assignment);
 
   const workEntry = await WorkEntry.create({
     assignmentId: new mongoose.Types.ObjectId(input.assignmentId),
@@ -204,12 +204,9 @@ export const updateWorkEntry = async (
     input.taskCategory !== workEntry.taskCategory
   ) {
     const assignment = await Assignment.findById(workEntry.assignmentId).select(
-      'serviceType'
+      'roleTypeId extraCategoryIds hiddenCategoryIds'
     );
-    await assertCategoryForRole(
-      input.taskCategory,
-      assignment?.serviceType ?? ''
-    );
+    await assertCategoryForSetup(input.taskCategory, assignment ?? {});
     workEntry.taskCategory = input.taskCategory;
   }
   if (input.taskDescription !== undefined)

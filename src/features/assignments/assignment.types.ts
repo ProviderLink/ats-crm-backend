@@ -8,6 +8,11 @@ export interface IAssignment {
   candidateName?: string;
   status: string;
   serviceType: string;
+  roleTypeId: string | null;
+  /** Work categories added for this assignment only. */
+  extraCategoryIds: string[];
+  /** Work categories hidden for this assignment only. */
+  hiddenCategoryIds: string[];
   weeklyHours: number;
   startDate: Date;
   endDate: Date | null;
@@ -23,6 +28,9 @@ export interface CreateAssignmentInput {
   candidateId: string;
   clientId: string;
   serviceType: string;
+  roleTypeId?: string | null;
+  extraCategoryIds?: string[];
+  hiddenCategoryIds?: string[];
   weeklyHours?: number;
   startDate: Date | string;
   endDate?: Date | string | null;
@@ -34,6 +42,9 @@ export interface CreateAssignmentInput {
 
 export interface UpdateAssignmentInput {
   serviceType?: string;
+  roleTypeId?: string | null;
+  extraCategoryIds?: string[];
+  hiddenCategoryIds?: string[];
   weeklyHours?: number;
   startDate?: Date | string;
   endDate?: Date | string | null;

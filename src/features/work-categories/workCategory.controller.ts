@@ -31,6 +31,31 @@ export const update = catchAsync(async (req: Request, res: Response) => {
   sendSuccess(res, category, 'Category updated');
 });
 
+export const createRoleType = catchAsync(
+  async (req: Request, res: Response) => {
+    const roleType = await service.saveRoleType(req.body.name, req.user!._id);
+    sendSuccess(res, roleType, 'Role type added', 201);
+  }
+);
+
+export const updateRoleType = catchAsync(
+  async (req: Request, res: Response) => {
+    const roleType = await service.saveRoleType(
+      req.body.name,
+      req.user!._id,
+      req.params.id
+    );
+    sendSuccess(res, roleType, 'Role type updated');
+  }
+);
+
+export const removeRoleType = catchAsync(
+  async (req: Request, res: Response) => {
+    await service.deleteRoleType(req.params.id, req.user!._id);
+    sendSuccess(res, { deleted: true }, 'Role type removed');
+  }
+);
+
 export const remove = catchAsync(async (req: Request, res: Response) => {
   await service.deleteWorkCategory(req.params.id, req.user!._id);
   sendSuccess(res, { deleted: true }, 'Category removed');

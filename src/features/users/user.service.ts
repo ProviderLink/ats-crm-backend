@@ -14,6 +14,7 @@ import { upsertVaProfile } from '../va-profiles/vaProfile.service';
 import Assignment from '../assignments/assignment.model';
 import Client from '../clients/client.model';
 import { clientLoginProblem } from './clientLogin';
+import { INVITE_DAYS, inviteExpiry } from './inviteExpiry';
 import User from './user.model';
 import type {
   AppAccess,
@@ -224,7 +225,7 @@ export const createUser = async (
   const appAccess = deriveAppAccess(input.roles);
   const permissions = buildPermissionsForRoles(input.roles);
   const inviteToken = crypto.randomBytes(32).toString('hex');
-  const inviteTokenExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const inviteTokenExpires = inviteExpiry();
   const passwordHash = await bcrypt.hash(
     crypto.randomBytes(32).toString('hex'),
     12
@@ -295,7 +296,7 @@ function buildInviteEmailHtml(params: {
               </p>
               <div style="background-color: #eff6ff; padding: 20px; border-radius: 8px; border: 1px solid #bfdbfe; margin: 24px 0;">
                 <p style="color: #1e40af; font-size: 14px; line-height: 1.6; margin: 0;">
-                  Click the button below to accept your invitation and set up your account. This link will expire in 24 hours.
+                  Click the button below to accept your invitation and set up your account. This link will expire in ${INVITE_DAYS} days.
                 </p>
               </div>
               <div style="text-align: center; margin: 32px 0;">
@@ -324,7 +325,7 @@ function buildInviteEmailHtml(params: {
 }
 
 /**
- * Issue a fresh 24-hour invite for someone who has not set a password yet.
+ * Issue a fresh invite for someone who has not set a password yet.
  * Returns the new token and whether the link is for the CRM.
  */
 export const renewInvite = async (
@@ -344,7 +345,7 @@ export const renewInvite = async (
   }
   const inviteToken = crypto.randomBytes(32).toString('hex');
   user.inviteToken = inviteToken;
-  user.inviteTokenExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  user.inviteTokenExpires = inviteExpiry();
   await user.save();
   const access = user.appAccess as AppAccess[];
   return {
@@ -380,7 +381,7 @@ export const sendTeamMemberInvite = async (params: {
     inviteUrl,
   });
 
-  const text = `Welcome to ${companyName}!\n\nHi ${firstName},\n\n${invitedBy} has invited you to join ${companyName} on the team portal.\n\nAccept your invitation by visiting: ${inviteUrl}\n\nThis link will expire in 24 hours.\n\nIf you weren't expecting this invitation, you can safely ignore this email.`;
+  const text = `Welcome to ${companyName}!\n\nHi ${firstName},\n\n${invitedBy} has invited you to join ${companyName} on the team portal.\n\nAccept your invitation by visiting: ${inviteUrl}\n\nThis link will expire in ${INVITE_DAYS} days.\n\nIf you weren't expecting this invitation, you can safely ignore this email.`;
 
   try {
     await sendEmail({
@@ -622,7 +623,7 @@ export const provisionVA = async (
       !(existing.appAccess as AppAccess[]).includes('crm')
     ) {
       const newInviteToken = crypto.randomBytes(32).toString('hex');
-      const newInviteTokenExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      const newInviteTokenExpires = inviteExpiry();
       existing.isActive = true;
       const access = existing.appAccess as AppAccess[];
       if (!access.includes('crm')) {
@@ -656,7 +657,7 @@ export const provisionVA = async (
   const appAccess = deriveAppAccess(['va']);
   const permissions = buildPermissionsForRoles(['va']);
   const inviteToken = crypto.randomBytes(32).toString('hex');
-  const inviteTokenExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const inviteTokenExpires = inviteExpiry();
   const passwordHash = await bcrypt.hash(
     crypto.randomBytes(32).toString('hex'),
     12
@@ -710,7 +711,7 @@ export const provisionClient = async (
       !(existing.appAccess as AppAccess[]).includes('crm')
     ) {
       const newInviteToken = crypto.randomBytes(32).toString('hex');
-      const newInviteTokenExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      const newInviteTokenExpires = inviteExpiry();
       existing.isActive = true;
       const access = existing.appAccess as AppAccess[];
       if (!access.includes('crm')) {
@@ -743,7 +744,7 @@ export const provisionClient = async (
   const appAccess = deriveAppAccess(['client']);
   const permissions = buildPermissionsForRoles(['client']);
   const inviteToken = crypto.randomBytes(32).toString('hex');
-  const inviteTokenExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const inviteTokenExpires = inviteExpiry();
   const passwordHash = await bcrypt.hash(
     crypto.randomBytes(32).toString('hex'),
     12

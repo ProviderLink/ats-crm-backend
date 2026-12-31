@@ -12,12 +12,11 @@ import Candidate, {
   type ICandidateDocument,
 } from '../candidates/candidate.model';
 import type { ICandidate } from '../candidates/candidate.types';
+import { inviteExpiry } from './inviteExpiry';
 import User from './user.model';
 import type { SafeUser } from './user.types';
 import { sendTeamMemberInvite } from './user.service';
 import { normalizeEmail, pickVaActiveEmail } from './vaEmail';
-
-const INVITE_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Refuses an address that belongs to someone else: another candidate (as
@@ -226,7 +225,7 @@ export async function changeVaLoginEmail(
   if (invitePending) {
     inviteToken = crypto.randomBytes(32).toString('hex');
     user.inviteToken = inviteToken;
-    user.inviteTokenExpires = new Date(Date.now() + INVITE_TTL_MS);
+    user.inviteTokenExpires = inviteExpiry();
   } else {
     user.refreshTokenAts = null;
     user.refreshTokenCrm = null;
